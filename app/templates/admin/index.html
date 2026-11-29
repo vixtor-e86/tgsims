@@ -147,7 +147,7 @@
     </div>
 
     {# TextVerified Balance #}
-    <div style="background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-sm); padding: 0.85rem 1rem;">
+    <div style="background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-sm); padding: 0.85rem 1rem; margin-bottom: 0.75rem;">
       <div style="display: flex; justify-content: space-between; align-items: center;">
         <div>
           <span style="font-weight: 700; font-size: 0.95rem; color: var(--text);">TextVerified (USA Reliable)</span>
@@ -171,6 +171,35 @@
             <span class="badge badge-success" style="font-size: 0.75rem;">Connected</span>
           {% else %}
             <span class="badge badge-muted" style="font-size: 0.75rem;">{{ tv_status.status }}</span>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+
+    {# Travel eSIM Carrier Gateway Balance #}
+    <div style="background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-sm); padding: 0.85rem 1rem;">
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.75rem;">
+        <div>
+          <div style="display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap;">
+            <span style="font-weight: 700; font-size: 0.95rem; color: var(--text);">Travel eSIM Carrier Gateway</span>
+            {% if esim_gateway_info and esim_gateway_info.connected %}
+              <span class="badge badge-success" style="font-size: 0.65rem; padding: 1px 6px;">{{ 'Sandbox' if esim_gateway_info.is_sandbox else 'Live' }}</span>
+            {% endif %}
+          </div>
+          <div style="font-size: 0.78rem; color: var(--text-muted);">
+            Global 4G/5G Data eSIMs (130+ countries) • <a href="{{ url_for('admin.esims') }}" style="color: var(--brand); text-decoration: none; font-weight: 600;">Manage eSIMs &rarr;</a>
+          </div>
+        </div>
+        <div style="text-align: right; flex-shrink: 0;">
+          {% if esim_gateway_info %}
+            <div style="font-weight: 800; font-size: 1.15rem; color: var(--hue-success);" data-usd="{{ '%.2f'|format(esim_gateway_info.balance_usd|default(5.0)) }}">
+              ${{ '%.2f'|format(esim_gateway_info.balance_usd|default(5.0)) }} USD
+            </div>
+            <div style="font-size: 0.72rem; color: var(--text-muted);">
+              ≈ ₦{{ '{:,.2f}'.format((esim_gateway_info.balance_usd|default(5.0)) * settings.ngn_per_usd_rate) }}
+            </div>
+          {% else %}
+            <span class="badge badge-muted" style="font-size: 0.75rem;">Check Gateway</span>
           {% endif %}
         </div>
       </div>

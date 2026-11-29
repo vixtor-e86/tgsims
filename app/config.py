@@ -49,7 +49,7 @@ class Config:
     TIKTOK_ACCESS_TOKEN = (os.getenv('TIKTOK_ACCESS_TOKEN') or '').strip()
 
     # Global Travel eSIM Provider API Configuration (White-Labeled)
-    ESIM_CLIENT_ID = (os.getenv('ESIM_CLIENT_ID') or 'bcv6ecfyf23g').strip()
-    ESIM_CLIENT_SECRET = (os.getenv('ESIM_CLIENT_SECRET') or 'iwpj7lYiA-6fqs9cVgc1NCtdl3aO1yrBY33iNVvCFUc').strip()
-    ESIM_API_BASE_URL = (os.getenv('ESIM_API_BASE_URL') or 'https://connect.test.firsty.app/api/v3').strip().rstrip('/')
+    ESIM_CLIENT_ID = (os.getenv('ESIM_CLIENT_ID') or 'pmyq5apag5zc').strip()
+    ESIM_CLIENT_SECRET = (os.getenv('ESIM_CLIENT_SECRET') or '3b3CJGbrlTVx7ZMVF_vHOyPCx6NXLLSB8GEPS7JvSHU').strip()
+    ESIM_API_BASE_URL = (os.getenv('ESIM_API_BASE_URL') or 'https://connect.firsty.app/api/v3').strip().rstrip('/')
     ESIM_DEFAULT_VARIANT = (os.getenv('ESIM_DEFAULT_VARIANT') or '').strip()

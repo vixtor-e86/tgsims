@@ -4,468 +4,709 @@
 {% block title %}Travel eSIM Control Center | {{ BRAND }} Admin{% endblock %}
 
 {% block admin_content %}
-<div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.75rem;">
-  <div>
-    <h1 style="font-size: 1.7rem; font-weight: 800; margin: 0; color: var(--text); display: flex; align-items: center; gap: 0.55rem;">
-      {{ icon('globe') }} Travel &amp; Global Data eSIM Control Center
-    </h1>
-    <p style="color: var(--text-muted); margin-top: 0.25rem; font-size: 0.92rem;">
-      Manage eSIM carrier gateway connection, package wholesale costs, custom retail prices, storefront visibility, and provisioned customer eSIM profiles.
-    </p>
-  </div>
-  <div style="display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap;">
-    <form action="{{ url_for('admin.esims') }}" method="POST" style="margin: 0;" onsubmit="var b=this.querySelector('button'); b.disabled=true; b.textContent='Syncing Plans...';">
-      <input type="hidden" name="action" value="sync_esim_packages">
-      <button type="submit" class="btn btn-secondary btn-sm" title="Fetch latest data package plans from live eSIM connectivity gateway">
-        {{ icon('refresh') }} Sync Packages from Carrier API
-      </button>
-    </form>
-    <a href="{{ url_for('sims.esim') }}" class="btn btn-primary btn-sm" style="font-weight: 700;">
-      {{ icon('smartphone') }} Open eSIM Storefront
-    </a>
-  </div>
-</div>
+<style>
+  .esim-admin-wrap {
+    font-size: 0.84rem;
+  }
+  .esim-admin-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin-bottom: 1.15rem;
+  }
+  .esim-admin-title {
+    font-size: 1.28rem;
+    font-weight: 800;
+    margin: 0;
+    color: var(--text);
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    letter-spacing: -0.01em;
+  }
+  .esim-admin-sub {
+    color: var(--text-muted);
+    margin: 0.2rem 0 0 0;
+    font-size: 0.8rem;
+  }
+  .esim-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.85rem;
+    margin-bottom: 1.25rem;
+  }
+  .esim-kpi-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    padding: 0.85rem 1rem;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    min-width: 0;
+  }
+  .esim-kpi-label {
+    font-size: 0.7rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    letter-spacing: 0.04em;
+  }
+  .esim-kpi-val {
+    font-size: 1.22rem;
+    font-weight: 800;
+    color: var(--text);
+    margin-top: 0.3rem;
+    line-height: 1.2;
+  }
+  .esim-kpi-foot {
+    font-size: 0.72rem;
+    color: var(--text-muted);
+    margin-top: 0.35rem;
+  }
+  .esim-sec-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r-lg);
+    padding: 1.1rem 1.2rem;
+    margin-bottom: 1.25rem;
+  }
+  .esim-sec-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 0.75rem;
+    margin-bottom: 1rem;
+  }
+  .esim-sec-title {
+    font-size: 0.96rem;
+    font-weight: 800;
+    margin: 0;
+    color: var(--text);
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+  }
+  .esim-sec-desc {
+    font-size: 0.76rem;
+    color: var(--text-muted);
+    margin: 0.15rem 0 0 0;
+  }
+  .esim-settings-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1.45fr;
+    gap: 0.9rem;
+    align-items: stretch;
+  }
+  .esim-pkg-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+    gap: 0.75rem;
+  }
+  .esim-pkg-item {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    padding: 0.8rem 0.9rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+  }
+  .esim-pkg-item.is-hidden-pkg {
+    opacity: 0.68;
+  }
+  .esim-pkg-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+  .esim-pkg-inputs {
+    display: grid;
+    grid-template-columns: 78px 1fr 1fr 1fr auto;
+    gap: 0.38rem;
+    align-items: center;
+  }
+  .esim-mini-field {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .esim-mini-field label {
+    font-size: 0.65rem;
+    font-weight: 700;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.02em;
+  }
+  .esim-mini-field .input,
+  .esim-mini-field select {
+    height: 29px;
+    font-size: 0.76rem;
+    padding: 0 0.45rem;
+    width: 100%;
+  }
+  .esim-orders-table {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: left;
+    font-size: 0.79rem;
+  }
+  .esim-orders-table th {
+    padding: 0.55rem 0.5rem;
+    border-bottom: 2px solid var(--border);
+    font-size: 0.69rem;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+  .esim-orders-table td {
+    padding: 0.6rem 0.5rem;
+    border-bottom: 1px solid var(--border);
+    vertical-align: middle;
+  }
 
-{# ---- 1. Top KPI & Gateway Status Row ---- #}
-<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 1rem; margin-bottom: 2rem;">
-  <div class="card card-pad" style="background: var(--surface); border: 1px solid var(--border); padding: 1.1rem 1.25rem;">
-    <div style="font-size: 0.75rem; font-weight: 700; text-transform: uppercase; color: var(--text-muted); letter-spacing: 0.04em;">
-      eSIM Carrier Gateway
-    </div>
-    <div style="display: flex; align-items: center; gap: 0.5rem; margin-top: 0.45rem;">
-      {% if gateway_info.connected %}
-        <span class="badge badge-success badge-dot" style="font-size: 0.8rem; font-weight: 700;">Connected &amp; Active</span>
-      {% else %}
-        <span class="badge badge-danger badge-dot" style="font-size: 0.8rem; font-weight: 700;">Offline</span>
-      {% endif %}
-    </div>
-    <div style="font-size: 0.76rem; color: var(--text-muted); margin-top: 0.4rem;">
-      Mode: <strong style="color: var(--text);">{{ gateway_info.environment }}</strong>
-    </div>
-  </div>
+  @media (max-width: 1024px) {
+    .esim-kpi-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .esim-settings-grid {
+      grid-template-columns: 1fr 1fr;
+    }
+    .esim-settings-toggle-box {
+      grid-column: 1 / -1;
+    }
+  }
+  @media (max-width: 640px) {
+    .esim-kpi-grid {
+      grid-template-columns: 1fr;
+      gap: 0.65rem;
+    }
+    .esim-settings-grid {
+      grid-template-columns: 1fr;
+    }
+    .esim-sec-card {
+      padding: 0.9rem 0.85rem;
+    }
+    .esim-pkg-grid {
+      grid-template-columns: 1fr;
+    }
+    .esim-pkg-inputs {
+      grid-template-columns: 1fr 1fr;
+      gap: 0.5rem;
+    }
+    .esim-pkg-actions {
+      grid-column: 1 / -1;
+      display: flex;
+      justify-content: flex-end;
+      gap: 0.4rem;
+      margin-top: 0.15rem;
+    }
+    /* Responsive stacked cards for Provisioned eSIM Orders on mobile */
+    .esim-orders-table thead {
+      display: none;
+    }
+    .esim-orders-table,
+    .esim-orders-table tbody,
+    .esim-orders-table tr,
+    .esim-orders-table td {
+      display: block;
+      width: 100%;
+    }
+    .esim-orders-table tr {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: var(--r-md);
+      padding: 0.7rem 0.8rem;
+      margin-bottom: 0.65rem;
+    }
+    .esim-orders-table td {
+      border-bottom: none;
+      padding: 0.22rem 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+    }
+    .esim-orders-table td::before {
+      content: attr(data-label);
+      font-size: 0.68rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      flex-shrink: 0;
+    }
+  }
+</style>
 
-  <div class="card card-pad" style="background: var(--surface); border: 1px solid var(--border); padding: 1.1rem 1.25rem;">
-    <div style="font-size: 0.75rem; font-weight: 700; text-transform: uppercase; color: var(--text-muted); letter-spacing: 0.04em;">
-      Storefront Visibility
-    </div>
-    <div style="display: flex; align-items: center; gap: 0.5rem; margin-top: 0.45rem;">
-      {% if esim_cfg.esim_enabled %}
-        <span class="badge badge-success" style="font-size: 0.8rem; font-weight: 700;">Public (All Users)</span>
-      {% else %}
-        <span class="badge badge-brand" style="font-size: 0.8rem; font-weight: 700;">Admin-Only Preview</span>
-      {% endif %}
-    </div>
-    <div style="font-size: 0.76rem; color: var(--text-muted); margin-top: 0.4rem;">
-      {{ 'Visible in customer sidebar & store' if esim_cfg.esim_enabled else 'Hidden from regular users until enabled' }}
-    </div>
-  </div>
-
-  <div class="card card-pad" style="background: var(--surface); border: 1px solid var(--border); padding: 1.1rem 1.25rem;">
-    <div style="font-size: 0.75rem; font-weight: 700; text-transform: uppercase; color: var(--text-muted); letter-spacing: 0.04em;">
-      Active Data Packages
-    </div>
-    <div style="font-size: 1.45rem; font-weight: 800; color: var(--text); margin-top: 0.3rem;">
-      {{ packages|selectattr('is_active')|list|length }} <span style="font-size: 0.82rem; font-weight: 600; color: var(--text-muted);">/ {{ packages|length }} Plans</span>
-    </div>
-    <div style="font-size: 0.76rem; color: var(--text-muted); margin-top: 0.25rem;">
-      Markup: <strong style="color: var(--brand);">+{{ esim_cfg.esim_markup_percent }}% (Floor ${{ '%.2f'|format(esim_cfg.esim_min_profit_usd) }})</strong>
-    </div>
-  </div>
-
-  <div class="card card-pad" style="background: var(--surface); border: 1px solid var(--border); padding: 1.1rem 1.25rem;">
-    <div style="font-size: 0.75rem; font-weight: 700; text-transform: uppercase; color: var(--text-muted); letter-spacing: 0.04em;">
-      Provisioned eSIM Profiles
-    </div>
-    <div style="font-size: 1.45rem; font-weight: 800; color: var(--text); margin-top: 0.3rem;">
-      {{ esim_orders|length }}
-      {% if gateway_info.max_profiles_limit %}
-        <span style="font-size: 0.78rem; font-weight: 600; color: var(--text-muted);">(Pool: {{ gateway_info.active_profiles_count }}/{{ gateway_info.max_profiles_limit }})</span>
-      {% endif %}
-    </div>
-    <div style="font-size: 0.76rem; color: var(--text-muted); margin-top: 0.25rem;">
-      Variant: <strong style="color: var(--text);">{{ (gateway_info.default_variant or 'standard')|upper }}</strong>
-    </div>
-  </div>
-</div>
-
-{# ---- 2. Global eSIM Markup, Profit Floor & Visibility Control ---- #}
-<form action="{{ url_for('admin.esims') }}" method="POST" class="card card-pad" style="background: var(--surface); border: 1px solid var(--border); margin-bottom: 2rem; padding: 1.35rem 1.5rem;">
-  <input type="hidden" name="action" value="update_esim_settings">
-
-  <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; border-bottom: 1px solid var(--border); padding-bottom: 0.9rem; margin-bottom: 1.25rem;">
+<div class="esim-admin-wrap">
+  {# ---- Page Header ---- #}
+  <div class="esim-admin-head">
     <div>
-      <h2 style="font-size: 1.1rem; font-weight: 800; margin: 0; color: var(--text); display: flex; align-items: center; gap: 0.5rem;">
-        {{ icon('settings') }} eSIM Profit Margin &amp; Storefront Access
-      </h2>
-      <p style="font-size: 0.82rem; color: var(--text-muted); margin: 0.2rem 0 0 0;">
-        Configure automatic markup percentage, guaranteed profit floor per eSIM, and control whether regular users can access the Travel eSIM page.
+      <h1 class="esim-admin-title">
+        {{ icon('globe') }} Travel &amp; Global Data eSIM Control Center
+      </h1>
+      <p class="esim-admin-sub">
+        Manage live carrier gateway balance, package wholesale &amp; retail pricing, storefront visibility, and customer eSIM profiles.
       </p>
     </div>
-    <button type="submit" class="btn btn-primary btn-sm" style="font-weight: 700; padding: 0.55rem 1.25rem;">
-      {{ icon('save') }} Save eSIM Settings
-    </button>
+    <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+      <form action="{{ url_for('admin.esims') }}" method="POST" style="margin: 0;" onsubmit="var b=this.querySelector('button'); b.disabled=true; b.textContent='Syncing...';">
+        <input type="hidden" name="action" value="sync_esim_packages">
+        <button type="submit" class="btn btn-secondary btn-sm" style="font-size: 0.78rem; padding: 0.42rem 0.75rem;" title="Fetch latest data package plans from live eSIM connectivity gateway">
+          {{ icon('refresh') }} Sync Carrier Plans
+        </button>
+      </form>
+      <a href="{{ url_for('sims.esim') }}" class="btn btn-primary btn-sm" style="font-size: 0.78rem; padding: 0.42rem 0.85rem; font-weight: 700;">
+        {{ icon('smartphone') }} Open eSIM Storefront
+      </a>
+    </div>
   </div>
 
-  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1.25rem; align-items: center;">
-    <div>
-      <label class="form-label" style="font-weight: 700; font-size: 0.84rem; color: var(--text);">
-        Default Profit Margin (%)
-      </label>
-      <div style="display: flex; align-items: center; margin-top: 0.35rem;">
-        <input type="number" step="any" min="0" max="500" name="esim_markup_percent" value="{{ esim_cfg.esim_markup_percent }}" class="input input-sm" style="font-weight: 700;" required>
+  {# ---- 1. Top KPI & Carrier Balance Row ---- #}
+  <div class="esim-kpi-grid">
+    {# Card 1: Gateway Status #}
+    <div class="esim-kpi-card">
+      <div class="esim-kpi-label">eSIM Carrier Gateway</div>
+      <div style="display: flex; align-items: center; gap: 0.4rem; margin-top: 0.35rem; flex-wrap: wrap;">
+        {% if gateway_info.connected %}
+          <span class="badge badge-success badge-dot" style="font-size: 0.74rem; font-weight: 700;">Connected &amp; Live</span>
+        {% else %}
+          <span class="badge badge-danger badge-dot" style="font-size: 0.74rem; font-weight: 700;">Offline</span>
+        {% endif %}
+        <span class="badge badge-neutral" style="font-size: 0.68rem;">{{ (gateway_info.default_variant or 'travel_ota')|upper }}</span>
       </div>
-      <div style="font-size: 0.74rem; color: var(--text-muted); margin-top: 0.3rem;">
-        Applied automatically to packages without a custom fixed price.
-      </div>
-    </div>
-
-    <div>
-      <label class="form-label" style="font-weight: 700; font-size: 0.84rem; color: var(--text);">
-        Minimum Profit Floor ($ USD)
-      </label>
-      <div style="display: flex; align-items: center; margin-top: 0.35rem;">
-        <input type="number" step="any" min="0" max="100" name="esim_min_profit_usd" value="{{ esim_cfg.esim_min_profit_usd|clean_decimal(2, 4) }}" class="input input-sm" style="font-weight: 700;" required>
-      </div>
-      <div style="font-size: 0.74rem; color: var(--text-muted); margin-top: 0.3rem;">
-        Guaranteed minimum profit in USD added onto wholesale cost.
+      <div class="esim-kpi-foot">
+        Network: <strong style="color: var(--text);">{{ gateway_info.environment }}</strong>
       </div>
     </div>
 
-    <div style="background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-sm); padding: 0.9rem 1rem;">
-      <label style="display: flex; align-items: flex-start; gap: 0.75rem; cursor: pointer; user-select: none;">
-        <input type="checkbox" name="esim_enabled" value="1" {% if esim_cfg.esim_enabled %}checked{% endif %} style="width: 18px; height: 18px; margin-top: 2px; accent-color: var(--brand);">
-        <div>
-          <div style="font-weight: 700; font-size: 0.88rem; color: var(--text); display: flex; align-items: center; gap: 0.45rem;">
-            <span>Enable Public eSIM Storefront</span>
-            {% if esim_cfg.esim_enabled %}
-              <span class="badge badge-success" style="font-size: 0.68rem;">LIVE</span>
-            {% else %}
-              <span class="badge badge-brand" style="font-size: 0.68rem;">ADMIN ONLY</span>
-            {% endif %}
+    {# Card 2: Live Carrier Prepaid Balance ($5.00 + Quick Sync Input) #}
+    <div class="esim-kpi-card" style="border-top: 3px solid var(--hue-success);">
+      <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.35rem;">
+        <span class="esim-kpi-label">Carrier Prepaid Balance</span>
+        <span class="badge badge-success" style="font-size: 0.64rem; padding: 1px 6px;">LIVE POOL</span>
+      </div>
+      <div style="display: flex; align-items: baseline; gap: 0.45rem; margin-top: 0.25rem; flex-wrap: wrap;">
+        <span class="esim-kpi-val" style="color: var(--hue-success); margin-top: 0;">
+          ${{ '%.2f'|format(gateway_info.balance_usd|default(5.00)) }}
+        </span>
+        <span style="font-size: 0.74rem; color: var(--text-muted); font-weight: 600;">
+          (≈ ₦{{ '{:,.0f}'.format(gateway_info.balance_ngn|default(5.0 * esim_cfg.ngn_per_usd_rate)) }})
+        </span>
+      </div>
+      <form action="{{ url_for('admin.esims') }}" method="POST" style="display: flex; align-items: center; gap: 0.35rem; margin-top: 0.4rem;">
+        <input type="hidden" name="action" value="update_esim_carrier_balance">
+        <div style="position: relative; flex: 1; min-width: 0;">
+          <span style="position: absolute; left: 0.4rem; top: 50%; transform: translateY(-50%); font-size: 0.72rem; color: var(--text-muted); pointer-events: none;">$</span>
+          <input type="number" step="0.01" min="0" name="carrier_balance_usd"
+                 value="{{ '%.2f'|format(gateway_info.balance_usd|default(5.00)) }}"
+                 class="input input-sm"
+                 style="height: 26px; padding-left: 1.05rem; font-size: 0.74rem; width: 100%;"
+                 title="Sync funded carrier balance ($ USD)">
+        </div>
+        <button type="submit" class="btn btn-secondary btn-xs" style="height: 26px; padding: 0 0.55rem; font-size: 0.71rem; font-weight: 700;">
+          Sync $
+        </button>
+      </form>
+    </div>
+
+    {# Card 3: Storefront Visibility #}
+    <div class="esim-kpi-card">
+      <div class="esim-kpi-label">Storefront Visibility</div>
+      <div style="display: flex; align-items: center; gap: 0.45rem; margin-top: 0.35rem;">
+        {% if esim_cfg.esim_enabled %}
+          <span class="badge badge-success" style="font-size: 0.74rem; font-weight: 700;">Public (All Users)</span>
+        {% else %}
+          <span class="badge badge-brand" style="font-size: 0.74rem; font-weight: 700;">Admin-Only Preview</span>
+        {% endif %}
+      </div>
+      <div class="esim-kpi-foot">
+        {{ 'Visible in customer sidebar & store' if esim_cfg.esim_enabled else 'Hidden from regular users until enabled' }}
+      </div>
+    </div>
+
+    {# Card 4: Active Plans & Provisioned Profiles #}
+    <div class="esim-kpi-card">
+      <div class="esim-kpi-label">Packages &amp; Provisioned Lines</div>
+      <div class="esim-kpi-val">
+        {{ packages|selectattr('is_active')|list|length }} Plans
+        <span style="font-size: 0.78rem; font-weight: 600; color: var(--text-muted);">• {{ esim_orders|length }} Sold</span>
+      </div>
+      <div class="esim-kpi-foot">
+        Markup: <strong style="color: var(--brand);">+{{ esim_cfg.esim_markup_percent }}% (Min ${{ '%.2f'|format(esim_cfg.esim_min_profit_usd) }})</strong>
+      </div>
+    </div>
+  </div>
+
+  {# ---- 2. Global eSIM Markup, Profit Floor & Visibility Control ---- #}
+  <form action="{{ url_for('admin.esims') }}" method="POST" class="esim-sec-card">
+    <input type="hidden" name="action" value="update_esim_settings">
+
+    <div class="esim-sec-head">
+      <div>
+        <h2 class="esim-sec-title">
+          {{ icon('settings') }} eSIM Profit Margin &amp; Storefront Access
+        </h2>
+        <p class="esim-sec-desc">
+          Set default markup percentage, minimum profit floor ($), and control when regular customers can view the Travel eSIM page.
+        </p>
+      </div>
+      <button type="submit" class="btn btn-primary btn-sm" style="font-size: 0.78rem; font-weight: 700; padding: 0.42rem 0.95rem;">
+        {{ icon('save') }} Save Settings
+      </button>
+    </div>
+
+    <div class="esim-settings-grid">
+      <div>
+        <label class="form-label" style="font-weight: 700; font-size: 0.78rem; color: var(--text);">
+          Default Profit Margin (%)
+        </label>
+        <input type="number" step="any" min="0" max="500" name="esim_markup_percent"
+               value="{{ esim_cfg.esim_markup_percent }}"
+               class="input input-sm" style="font-weight: 700; height: 34px; font-size: 0.82rem; margin-top: 0.25rem;" required>
+        <div style="font-size: 0.7rem; color: var(--text-muted); margin-top: 0.2rem;">
+          Applied automatically to plans without a custom fixed price.
+        </div>
+      </div>
+
+      <div>
+        <label class="form-label" style="font-weight: 700; font-size: 0.78rem; color: var(--text);">
+          Minimum Profit Floor ($ USD)
+        </label>
+        <input type="number" step="any" min="0" max="100" name="esim_min_profit_usd"
+               value="{{ esim_cfg.esim_min_profit_usd|clean_decimal(2, 4) }}"
+               class="input input-sm" style="font-weight: 700; height: 34px; font-size: 0.82rem; margin-top: 0.25rem;" required>
+        <div style="font-size: 0.7rem; color: var(--text-muted); margin-top: 0.2rem;">
+          Guaranteed minimum USD profit added above wholesale cost.
+        </div>
+      </div>
+
+      <div class="esim-settings-toggle-box" style="background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-sm); padding: 0.7rem 0.85rem; display: flex; align-items: center;">
+        <label style="display: flex; align-items: flex-start; gap: 0.6rem; cursor: pointer; user-select: none; margin: 0;">
+          <input type="checkbox" name="esim_enabled" value="1" {% if esim_cfg.esim_enabled %}checked{% endif %} style="width: 16px; height: 16px; margin-top: 2px; accent-color: var(--brand);">
+          <div>
+            <div style="font-weight: 700; font-size: 0.81rem; color: var(--text); display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap;">
+              <span>Enable Public eSIM Storefront</span>
+              {% if esim_cfg.esim_enabled %}
+                <span class="badge badge-success" style="font-size: 0.63rem; padding: 1px 6px;">LIVE</span>
+              {% else %}
+                <span class="badge badge-brand" style="font-size: 0.63rem; padding: 1px 6px;">ADMIN ONLY</span>
+              {% endif %}
+            </div>
+            <div style="font-size: 0.71rem; color: var(--text-muted); margin-top: 0.15rem; line-height: 1.35;">
+              Keep unchecked while testing. Check when ready to open Travel eSIMs to all customers.
+            </div>
           </div>
-          <div style="font-size: 0.75rem; color: var(--text-muted); margin-top: 0.2rem; line-height: 1.35;">
-            Keep unchecked while testing in Admin-Only mode. Check when ready to launch Travel eSIMs to all customers.
+        </label>
+      </div>
+    </div>
+  </form>
+
+  {# ---- 3. eSIM Data Packages & Custom Price Overrides (Responsive Card Grid) ---- #}
+  <div class="esim-sec-card">
+    <div class="esim-sec-head">
+      <div>
+        <h2 class="esim-sec-title">
+          {{ icon('tag') }} eSIM Data Packages &amp; Custom Price Overrides
+        </h2>
+        <p class="esim-sec-desc">
+          Edit wholesale cost ($) or override the customer retail price in USD ($) or Naira (₦). Current FX rate: <strong>$1 = ₦{{ '{:,.2f}'.format(esim_cfg.ngn_per_usd_rate) }}</strong>.
+        </p>
+      </div>
+    </div>
+
+    <div class="esim-pkg-grid">
+      {% for pkg in packages %}
+      <div class="esim-pkg-item {% if not pkg.is_active %}is-hidden-pkg{% endif %}">
+        <div class="esim-pkg-top">
+          <div>
+            <div style="display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap;">
+              <strong style="font-size: 0.88rem; color: var(--text);">{{ pkg.plan_name }}</strong>
+              <span class="badge badge-brand" style="font-size: 0.63rem; padding: 1px 6px;">{{ pkg.badge }}</span>
+              {% if not pkg.is_active %}
+                <span class="badge badge-danger" style="font-size: 0.63rem; padding: 1px 6px;">Hidden</span>
+              {% elif pkg.is_custom %}
+                <span class="badge badge-warning" style="font-size: 0.63rem; padding: 1px 6px;">Custom Price</span>
+              {% else %}
+                <span class="badge badge-neutral" style="font-size: 0.63rem; padding: 1px 6px;">Auto-Markup</span>
+              {% endif %}
+            </div>
+            <div style="font-size: 0.71rem; color: var(--text-muted); margin-top: 2px;">
+              {{ pkg.data_gb_label }} • {{ pkg.validity_days }} Days • 🌍 {{ pkg.countries_count }}+ Countries
+            </div>
+          </div>
+          <div style="text-align: right; flex-shrink: 0;">
+            <div style="font-size: 0.92rem; font-weight: 800; color: var(--hue-success); line-height: 1.15;">
+              {{ pkg.formatted_usd }}
+            </div>
+            <div style="font-size: 0.71rem; color: var(--text-muted);">
+              {{ pkg.formatted_ngn }}
+            </div>
+            <div style="font-size: 0.66rem; color: var(--text-muted);">
+              Profit: <strong style="color: var(--text);">${{ '%.2f'|format(pkg.profit_usd) }}</strong>
+            </div>
           </div>
         </div>
-      </label>
-    </div>
-  </div>
-</form>
 
-{# ---- 3. eSIM Data Packages & Pricing Control Table ---- #}
-<div class="card card-pad" style="background: var(--surface); border: 1px solid var(--border); margin-bottom: 2rem; padding: 1.35rem 1.5rem;">
-  <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.1rem;">
-    <div>
-      <h2 style="font-size: 1.1rem; font-weight: 800; margin: 0; color: var(--text); display: flex; align-items: center; gap: 0.5rem;">
-        {{ icon('tag') }} eSIM Data Packages &amp; Custom Price Overrides
-      </h2>
-      <p style="font-size: 0.82rem; color: var(--text-muted); margin: 0.2rem 0 0 0;">
-        Adjust wholesale costs or set a custom fixed selling price in USD ($) or Naira (₦) for each data plan. Rate: <strong>$1 = ₦{{ '{:,.2f}'.format(esim_cfg.ngn_per_usd_rate) }}</strong>.
-      </p>
-    </div>
-  </div>
+        <form action="{{ url_for('admin.esims') }}" method="POST" class="esim-pkg-form" data-rate="{{ esim_cfg.ngn_per_usd_rate }}" style="margin: 0;">
+          <input type="hidden" name="action" value="update_esim_package">
+          <input type="hidden" name="plan_reference" value="{{ pkg.plan_reference }}">
 
-  <div style="overflow-x: auto;">
-    <table class="data-table" style="width: 100%; border-collapse: collapse; text-align: left;">
-      <thead>
-        <tr style="border-bottom: 2px solid var(--border); font-size: 0.76rem; text-transform: uppercase; color: var(--text-muted);">
-          <th style="padding: 0.75rem 0.5rem;">Package Plan</th>
-          <th style="padding: 0.75rem 0.5rem;">Plan Code</th>
-          <th style="padding: 0.75rem 0.5rem;">Coverage</th>
-          <th style="padding: 0.75rem 0.5rem;">Active Selling Price</th>
-          <th style="padding: 0.75rem 0.5rem;">Mode</th>
-          <th style="padding: 0.75rem 0.5rem; text-align: right;">Wholesale ($) &amp; Custom Selling Price ($ / ₦)</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for pkg in packages %}
-        <tr style="border-bottom: 1px solid var(--border); font-size: 0.88rem;">
-          <td style="padding: 0.75rem 0.5rem; font-weight: 700; color: var(--text);">
-            <div style="display: flex; align-items: center; gap: 0.45rem;">
-              <span>{{ pkg.plan_name }}</span>
-              <span class="badge badge-brand" style="font-size: 0.68rem;">{{ pkg.badge }}</span>
-            </div>
-            <div style="font-size: 0.74rem; color: var(--text-muted); font-weight: normal;">
-              {{ pkg.data_gb_label }} • {{ pkg.validity_days }} Days • 4G/5G
-            </div>
-          </td>
-          <td style="padding: 0.75rem 0.5rem;">
-            <code style="font-size: 0.76rem; background: var(--surface-2); padding: 0.15rem 0.4rem; border-radius: var(--r-xs);">{{ pkg.plan_reference }}</code>
-          </td>
-          <td style="padding: 0.75rem 0.5rem; font-size: 0.82rem; color: var(--text-muted);">
-            🌍 {{ pkg.countries_count }}+ Countries
-          </td>
-          <td style="padding: 0.75rem 0.5rem; font-weight: 800; color: var(--hue-success);">
-            {{ pkg.formatted_usd }}
-            <span style="font-size: 0.75rem; color: var(--text-muted); font-weight: normal;">({{ pkg.formatted_ngn }})</span>
-            <div style="font-size: 0.71rem; color: var(--text-muted); font-weight: normal;">
-              Profit: ${{ '%.2f'|format(pkg.profit_usd) }}
-            </div>
-          </td>
-          <td style="padding: 0.75rem 0.5rem;">
-            {% if not pkg.is_active %}
-              <span class="badge badge-danger" style="font-size: 0.72rem;">Hidden</span>
-            {% elif pkg.is_custom %}
-              <span class="badge badge-warning" style="font-size: 0.72rem; font-weight: 700;">Custom Fixed</span>
-            {% else %}
-              <span class="badge badge-neutral" style="font-size: 0.72rem;">Auto-Markup</span>
-            {% endif %}
-          </td>
-          <td style="padding: 0.75rem 0.5rem; text-align: right;">
-            <form action="{{ url_for('admin.esims') }}" method="POST" class="esim-pkg-form" data-rate="{{ esim_cfg.ngn_per_usd_rate }}" style="display: inline-flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; justify-content: flex-end; margin: 0;">
-              <input type="hidden" name="action" value="update_esim_package">
-              <input type="hidden" name="plan_reference" value="{{ pkg.plan_reference }}">
-
-              <select name="is_active" class="input input-sm" style="width: 86px; height: 30px; font-size: 0.76rem; padding: 0 0.4rem;">
+          <div class="esim-pkg-inputs">
+            <div class="esim-mini-field">
+              <label>Status</label>
+              <select name="is_active" class="input input-sm">
                 <option value="1" {% if pkg.is_active %}selected{% endif %}>Active</option>
                 <option value="0" {% if not pkg.is_active %}selected{% endif %}>Hidden</option>
               </select>
+            </div>
 
-              <div style="position: relative; display: inline-flex; align-items: center;" title="Wholesale Cost ($ USD)">
-                <span style="position: absolute; left: 0.4rem; font-size: 0.72rem; color: var(--text-muted); pointer-events: none;">Cost $</span>
-                <input type="number" step="any" min="0.01" name="wholesale_price_usd"
-                       value="{{ pkg.wholesale_price_usd|clean_decimal(2, 4) }}"
-                       class="input input-sm"
-                       style="width: 92px; padding-left: 2.35rem; height: 30px; font-size: 0.78rem;">
-              </div>
+            <div class="esim-mini-field">
+              <label>Cost ($)</label>
+              <input type="number" step="any" min="0.01" name="wholesale_price_usd"
+                     value="{{ pkg.wholesale_price_usd|clean_decimal(2, 4) }}"
+                     class="input input-sm" title="Wholesale Cost ($ USD)">
+            </div>
 
-              <div style="position: relative; display: inline-flex; align-items: center;" title="Custom Retail Price ($ USD)">
-                <span style="position: absolute; left: 0.4rem; font-size: 0.76rem; color: var(--text-muted); pointer-events: none;">$</span>
-                <input type="number" step="any" min="0.01" name="custom_price_usd"
-                       value="{{ pkg.custom_price_usd|clean_decimal(2, 4) if pkg.custom_price_usd else '' }}"
-                       placeholder="{{ pkg.retail_usd|clean_decimal(2, 4) }}"
-                       class="input input-sm esim-custom-usd"
-                       style="width: 82px; padding-left: 1.1rem; height: 30px; font-size: 0.78rem;">
-              </div>
+            <div class="esim-mini-field">
+              <label>Retail ($)</label>
+              <input type="number" step="any" min="0.01" name="custom_price_usd"
+                     value="{{ pkg.custom_price_usd|clean_decimal(2, 4) if pkg.custom_price_usd else '' }}"
+                     placeholder="{{ pkg.retail_usd|clean_decimal(2, 4) }}"
+                     class="input input-sm esim-custom-usd" title="Custom Selling Price ($ USD)">
+            </div>
 
-              <div style="position: relative; display: inline-flex; align-items: center;" title="Custom Retail Price (₦ NGN)">
-                <span style="position: absolute; left: 0.4rem; font-size: 0.76rem; color: var(--text-muted); pointer-events: none;">₦</span>
-                <input type="number" step="any" min="1" name="custom_price_ngn"
-                       value="{{ pkg.custom_price_ngn|clean_decimal(0, 2) if pkg.custom_price_ngn else '' }}"
-                       placeholder="{{ pkg.retail_ngn|clean_decimal(0, 0) }}"
-                       class="input input-sm esim-custom-ngn"
-                       style="width: 96px; padding-left: 1.15rem; height: 30px; font-size: 0.78rem;">
-              </div>
+            <div class="esim-mini-field">
+              <label>Retail (₦)</label>
+              <input type="number" step="any" min="1" name="custom_price_ngn"
+                     value="{{ pkg.custom_price_ngn|clean_decimal(0, 2) if pkg.custom_price_ngn else '' }}"
+                     placeholder="{{ pkg.retail_ngn|clean_decimal(0, 0) }}"
+                     class="input input-sm esim-custom-ngn" title="Custom Selling Price (₦ NGN)">
+            </div>
 
-              <button type="submit" class="btn btn-primary btn-xs" style="height: 30px; padding: 0 0.65rem; font-weight: 700;">
+            <div class="esim-pkg-actions" style="display: flex; align-items: flex-end; gap: 3px; padding-top: 14px;">
+              <button type="submit" class="btn btn-primary btn-xs" style="height: 29px; padding: 0 0.6rem; font-size: 0.74rem; font-weight: 700;">
                 Save
               </button>
-            </form>
-            {% if pkg.is_custom %}
-            <form action="{{ url_for('admin.esims') }}" method="POST" style="display: inline-block; margin: 0 0 0 0.25rem;">
-              <input type="hidden" name="action" value="reset_esim_package">
-              <input type="hidden" name="plan_reference" value="{{ pkg.plan_reference }}">
-              <button type="submit" class="btn btn-ghost btn-xs text-danger" style="height: 30px;" title="Revert to auto markup">
+              {% if pkg.is_custom %}
+              <button type="submit" name="action" value="reset_esim_package" class="btn btn-ghost btn-xs text-danger" style="height: 29px; padding: 0 0.4rem; font-size: 0.72rem;" title="Reset to automatic markup">
                 Reset
               </button>
-            </form>
-            {% endif %}
-          </td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-</div>
-
-{# ---- 4. Provisioned Customer & Admin eSIM Profiles Management Table ---- #}
-<div class="card card-pad" style="background: var(--surface); border: 1px solid var(--border); padding: 1.35rem 1.5rem;">
-  <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.1rem; padding-bottom: 0.85rem; border-bottom: 1px solid var(--border);">
-    <div>
-      <h2 style="font-size: 1.1rem; font-weight: 800; margin: 0; color: var(--text); display: flex; align-items: center; gap: 0.5rem;">
-        {{ icon('smartphone') }} Provisioned eSIM Profiles &amp; Lifecycle Control ({{ esim_orders|length }})
-      </h2>
-      <p style="font-size: 0.82rem; color: var(--text-muted); margin: 0.2rem 0 0 0;">
-        Inspect QR installation credentials, synchronize live data usage, suspend/reactivate lines, or refund and terminate orders.
-      </p>
-    </div>
-
-    <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
-      <a href="{{ url_for('admin.esims', status='all') }}" class="btn btn-xs {{ 'btn-primary' if status_filter == 'all' else 'btn-secondary' }}">All</a>
-      <a href="{{ url_for('admin.esims', status='active') }}" class="btn btn-xs {{ 'btn-primary' if status_filter == 'active' else 'btn-secondary' }}">Active</a>
-      <a href="{{ url_for('admin.esims', status='suspended') }}" class="btn btn-xs {{ 'btn-primary' if status_filter == 'suspended' else 'btn-secondary' }}">Suspended</a>
-      <a href="{{ url_for('admin.esims', status='terminated') }}" class="btn btn-xs {{ 'btn-primary' if status_filter == 'terminated' else 'btn-secondary' }}">Terminated</a>
-      <a href="{{ url_for('admin.esims', status='refunded') }}" class="btn btn-xs {{ 'btn-primary' if status_filter == 'refunded' else 'btn-secondary' }}">Refunded</a>
-      <input type="search" id="admin-esim-order-search" class="input input-sm" placeholder="Search ICCID, ref, email..." style="height: 30px; width: 210px; font-size: 0.8rem;">
-    </div>
-  </div>
-
-  {% if esim_orders and esim_orders|length > 0 %}
-  <div style="overflow-x: auto;">
-    <table class="data-table" style="width: 100%; border-collapse: collapse; text-align: left;">
-      <thead>
-        <tr style="border-bottom: 2px solid var(--border); font-size: 0.75rem; text-transform: uppercase; color: var(--text-muted);">
-          <th style="padding: 0.7rem 0.5rem;">Order Ref / Date</th>
-          <th style="padding: 0.7rem 0.5rem;">Customer</th>
-          <th style="padding: 0.7rem 0.5rem;">Destination &amp; Plan</th>
-          <th style="padding: 0.7rem 0.5rem;">ICCID / PIN</th>
-          <th style="padding: 0.7rem 0.5rem;">Data Usage</th>
-          <th style="padding: 0.7rem 0.5rem;">Price</th>
-          <th style="padding: 0.7rem 0.5rem;">Status</th>
-          <th style="padding: 0.7rem 0.5rem; text-align: right;">Actions</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for o in esim_orders %}
-        <tr class="admin-esim-order-row"
-            data-search="{{ (o.esim_reference ~ ' ' ~ o.iccid ~ ' ' ~ o.country_name ~ ' ' ~ o.plan_label ~ ' ' ~ (o.user_email or ''))|lower|e }}"
-            style="border-bottom: 1px solid var(--border); font-size: 0.85rem;">
-          <td style="padding: 0.7rem 0.5rem;">
-            <div style="font-weight: 700; color: var(--text); font-family: var(--font-mono, monospace); font-size: 0.8rem;">
-              {{ o.esim_reference }}
-            </div>
-            <div style="font-size: 0.72rem; color: var(--text-muted);">
-              {{ o.created_at }}
-              {% if o.is_sandbox %}
-                <span class="badge badge-info" style="font-size: 0.62rem; padding: 0 4px;">Sandbox</span>
               {% endif %}
             </div>
-          </td>
-          <td style="padding: 0.7rem 0.5rem; font-size: 0.8rem; color: var(--text);">
-            {{ o.user_email or (o.user_id|string)[:8] }}
-          </td>
-          <td style="padding: 0.7rem 0.5rem;">
-            <div style="font-weight: 700; color: var(--text);">
-              {{ o.flag }} {{ o.country_name }}
-            </div>
-            <div style="font-size: 0.74rem; color: var(--text-muted);">
-              {{ o.plan_label }} (Exp: {{ o.expires_at }})
-            </div>
-          </td>
-          <td style="padding: 0.7rem 0.5rem;">
-            <div style="font-family: var(--font-mono, monospace); font-size: 0.76rem; color: var(--text);">
-              {{ o.iccid or '-' }}
-            </div>
-            {% if o.pin1 %}
-            <div style="font-size: 0.7rem; color: var(--text-muted);">
-              PIN1: {{ o.pin1 }} / PUK1: {{ o.puk1 }}
-            </div>
-            {% endif %}
-          </td>
-          <td style="padding: 0.7rem 0.5rem; min-width: 135px;">
-            <div style="display: flex; justify-content: space-between; font-size: 0.73rem; margin-bottom: 3px;">
-              <strong>{{ '%.2f'|format(o.data_used_gb) }} GB</strong>
-              <span style="color: var(--text-muted);">/ {{ '%.0f'|format(o.data_total_gb) }} GB</span>
-            </div>
-            <div style="width: 100%; height: 6px; background: var(--surface-2); border-radius: 999px; overflow: hidden; border: 1px solid var(--border);">
-              <div style="width: {{ o.data_percent }}%; height: 100%; background: var(--brand);"></div>
-            </div>
-          </td>
-          <td style="padding: 0.7rem 0.5rem; font-weight: 700; color: var(--hue-success);">
-            ${{ '%.2f'|format(o.user_cost) }}
-          </td>
-          <td style="padding: 0.7rem 0.5rem;">
-            {% if o.status == 'active' %}
-              <span class="badge badge-success" style="font-size: 0.72rem;">Active</span>
-            {% elif o.status == 'suspended' %}
-              <span class="badge badge-warning" style="font-size: 0.72rem;">Suspended</span>
-            {% elif o.status in ('terminated', 'refunded', 'cancelled') %}
-              <span class="badge badge-danger" style="font-size: 0.72rem;">{{ o.status|capitalize }}</span>
-            {% else %}
-              <span class="badge badge-info" style="font-size: 0.72rem;">{{ o.status|capitalize }}</span>
-            {% endif %}
-          </td>
-          <td style="padding: 0.7rem 0.5rem; text-align: right; white-space: nowrap;">
-            <div style="display: inline-flex; align-items: center; gap: 4px; justify-content: flex-end;">
-              <button type="button" class="btn btn-secondary btn-xs"
-                      onclick='openAdminEsimModal({{ o|tojson }})'
-                      title="Inspect QR Code &amp; LPA">
-                QR / LPA
-              </button>
+          </div>
+        </form>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
 
-              <form action="{{ url_for('admin.esims') }}" method="POST" style="margin: 0; display: inline;">
-                <input type="hidden" name="action" value="esim_refresh_usage">
-                <input type="hidden" name="order_id" value="{{ o.id or o.esim_reference }}">
-                <button type="submit" class="btn btn-secondary btn-xs" title="Sync live usage from carrier">
-                  Sync
-                </button>
-              </form>
+  {# ---- 4. Provisioned Customer & Admin eSIM Profiles Management Table ---- #}
+  <div class="esim-sec-card" style="margin-bottom: 0;">
+    <div class="esim-sec-head">
+      <div>
+        <h2 class="esim-sec-title">
+          {{ icon('smartphone') }} Provisioned eSIM Profiles ({{ esim_orders|length }})
+        </h2>
+        <p class="esim-sec-desc">
+          Inspect QR installation credentials, synchronize live data usage, suspend/reactivate lines, or refund and terminate orders.
+        </p>
+      </div>
 
+      <div style="display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap;">
+        <a href="{{ url_for('admin.esims', status='all') }}" class="btn btn-xs {{ 'btn-primary' if status_filter == 'all' else 'btn-secondary' }}" style="font-size: 0.72rem;">All</a>
+        <a href="{{ url_for('admin.esims', status='active') }}" class="btn btn-xs {{ 'btn-primary' if status_filter == 'active' else 'btn-secondary' }}" style="font-size: 0.72rem;">Active</a>
+        <a href="{{ url_for('admin.esims', status='suspended') }}" class="btn btn-xs {{ 'btn-primary' if status_filter == 'suspended' else 'btn-secondary' }}" style="font-size: 0.72rem;">Suspended</a>
+        <a href="{{ url_for('admin.esims', status='terminated') }}" class="btn btn-xs {{ 'btn-primary' if status_filter == 'terminated' else 'btn-secondary' }}" style="font-size: 0.72rem;">Terminated</a>
+        <a href="{{ url_for('admin.esims', status='refunded') }}" class="btn btn-xs {{ 'btn-primary' if status_filter == 'refunded' else 'btn-secondary' }}" style="font-size: 0.72rem;">Refunded</a>
+        <input type="search" id="admin-esim-order-search" class="input input-sm" placeholder="Search ICCID, ref, email..." style="height: 28px; width: 185px; font-size: 0.75rem;">
+      </div>
+    </div>
+
+    {% if esim_orders and esim_orders|length > 0 %}
+    <div style="overflow-x: auto;">
+      <table class="esim-orders-table">
+        <thead>
+          <tr>
+            <th>Order Ref / Date</th>
+            <th>Customer</th>
+            <th>Destination &amp; Plan</th>
+            <th>ICCID</th>
+            <th>Data Usage</th>
+            <th>Price</th>
+            <th>Status</th>
+            <th style="text-align: right;">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for o in esim_orders %}
+          <tr class="admin-esim-order-row"
+              data-search="{{ (o.esim_reference ~ ' ' ~ o.iccid ~ ' ' ~ o.country_name ~ ' ' ~ o.plan_label ~ ' ' ~ (o.user_email or ''))|lower|e }}">
+            <td data-label="Order Ref">
+              <div>
+                <div style="font-weight: 700; color: var(--text); font-family: var(--font-mono, monospace); font-size: 0.76rem;">
+                  {{ o.esim_reference }}
+                </div>
+                <div style="font-size: 0.69rem; color: var(--text-muted);">
+                  {{ o.created_at }}
+                  {% if o.is_sandbox %}
+                    <span class="badge badge-info" style="font-size: 0.6rem; padding: 0 4px;">Sandbox</span>
+                  {% endif %}
+                </div>
+              </div>
+            </td>
+            <td data-label="Customer" style="font-size: 0.76rem; color: var(--text);">
+              {{ o.user_email or (o.user_id|string)[:8] }}
+            </td>
+            <td data-label="Destination">
+              <div>
+                <div style="font-weight: 700; color: var(--text); font-size: 0.78rem;">
+                  {{ o.flag }} {{ o.country_name }}
+                </div>
+                <div style="font-size: 0.7rem; color: var(--text-muted);">
+                  {{ o.plan_label }} • Exp {{ o.expires_at }}
+                </div>
+              </div>
+            </td>
+            <td data-label="ICCID">
+              <div style="font-family: var(--font-mono, monospace); font-size: 0.73rem; color: var(--text);">
+                {{ o.iccid or '-' }}
+              </div>
+            </td>
+            <td data-label="Usage" style="min-width: 120px;">
+              <div style="width: 100%; max-width: 140px;">
+                <div style="display: flex; justify-content: space-between; font-size: 0.69rem; margin-bottom: 2px;">
+                  <strong>{{ '%.2f'|format(o.data_used_gb) }} GB</strong>
+                  <span style="color: var(--text-muted);">/ {{ '%.0f'|format(o.data_total_gb) }} GB</span>
+                </div>
+                <div style="width: 100%; height: 5px; background: var(--surface-2); border-radius: 999px; overflow: hidden; border: 1px solid var(--border);">
+                  <div style="width: {{ o.data_percent }}%; height: 100%; background: var(--brand);"></div>
+                </div>
+              </div>
+            </td>
+            <td data-label="Price" style="font-weight: 700; color: var(--hue-success); font-size: 0.78rem;">
+              ${{ '%.2f'|format(o.user_cost) }}
+            </td>
+            <td data-label="Status">
               {% if o.status == 'active' %}
-              <form action="{{ url_for('admin.esims') }}" method="POST" style="margin: 0; display: inline;">
-                <input type="hidden" name="action" value="esim_lifecycle">
-                <input type="hidden" name="order_id" value="{{ o.id or o.esim_reference }}">
-                <input type="hidden" name="operation" value="suspend">
-                <button type="submit" class="btn btn-secondary btn-xs" style="color: #f59e0b;" title="Temporarily suspend eSIM">
-                  Suspend
-                </button>
-              </form>
+                <span class="badge badge-success" style="font-size: 0.68rem;">Active</span>
               {% elif o.status == 'suspended' %}
-              <form action="{{ url_for('admin.esims') }}" method="POST" style="margin: 0; display: inline;">
-                <input type="hidden" name="action" value="esim_lifecycle">
-                <input type="hidden" name="order_id" value="{{ o.id or o.esim_reference }}">
-                <input type="hidden" name="operation" value="reactivate">
-                <button type="submit" class="btn btn-primary btn-xs" title="Reactivate suspended eSIM">
-                  Reactivate
-                </button>
-              </form>
+                <span class="badge badge-warning" style="font-size: 0.68rem;">Suspended</span>
+              {% elif o.status in ('terminated', 'refunded', 'cancelled') %}
+                <span class="badge badge-danger" style="font-size: 0.68rem;">{{ o.status|capitalize }}</span>
+              {% else %}
+                <span class="badge badge-info" style="font-size: 0.68rem;">{{ o.status|capitalize }}</span>
               {% endif %}
+            </td>
+            <td data-label="Actions" style="text-align: right; white-space: nowrap;">
+              <div style="display: inline-flex; align-items: center; gap: 3px; flex-wrap: wrap; justify-content: flex-end;">
+                <button type="button" class="btn btn-secondary btn-xs" style="font-size: 0.7rem; padding: 2px 7px;"
+                        onclick='openAdminEsimModal({{ o|tojson }})'
+                        title="Inspect QR Code &amp; LPA">
+                  QR / LPA
+                </button>
 
-              {% if o.status not in ('refunded', 'terminated') %}
-              <form action="{{ url_for('admin.esims') }}" method="POST" style="margin: 0; display: inline;" onsubmit="return confirm('Terminate eSIM #{{ o.esim_reference }} and refund customer wallet?');">
-                <input type="hidden" name="action" value="esim_refund">
-                <input type="hidden" name="order_id" value="{{ o.id or o.esim_reference }}">
-                <button type="submit" class="btn btn-ghost btn-xs text-danger" title="Terminate &amp; Refund">
-                  Refund
-                </button>
-              </form>
-              {% endif %}
-            </div>
-          </td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
+                <form action="{{ url_for('admin.esims') }}" method="POST" style="margin: 0; display: inline;">
+                  <input type="hidden" name="action" value="esim_refresh_usage">
+                  <input type="hidden" name="order_id" value="{{ o.id or o.esim_reference }}">
+                  <button type="submit" class="btn btn-secondary btn-xs" style="font-size: 0.7rem; padding: 2px 7px;" title="Sync live usage from carrier">
+                    Sync
+                  </button>
+                </form>
+
+                {% if o.status == 'active' %}
+                <form action="{{ url_for('admin.esims') }}" method="POST" style="margin: 0; display: inline;">
+                  <input type="hidden" name="action" value="esim_lifecycle">
+                  <input type="hidden" name="order_id" value="{{ o.id or o.esim_reference }}">
+                  <input type="hidden" name="operation" value="suspend">
+                  <button type="submit" class="btn btn-secondary btn-xs" style="color: #f59e0b; font-size: 0.7rem; padding: 2px 7px;" title="Temporarily suspend eSIM">
+                    Suspend
+                  </button>
+                </form>
+                {% elif o.status == 'suspended' %}
+                <form action="{{ url_for('admin.esims') }}" method="POST" style="margin: 0; display: inline;">
+                  <input type="hidden" name="action" value="esim_lifecycle">
+                  <input type="hidden" name="order_id" value="{{ o.id or o.esim_reference }}">
+                  <input type="hidden" name="operation" value="reactivate">
+                  <button type="submit" class="btn btn-primary btn-xs" style="font-size: 0.7rem; padding: 2px 7px;" title="Reactivate suspended eSIM">
+                    Reactivate
+                  </button>
+                </form>
+                {% endif %}
+
+                {% if o.status not in ('refunded', 'terminated') %}
+                <form action="{{ url_for('admin.esims') }}" method="POST" style="margin: 0; display: inline;" onsubmit="return confirm('Terminate eSIM #{{ o.esim_reference }} and refund customer wallet?');">
+                  <input type="hidden" name="action" value="esim_refund">
+                  <input type="hidden" name="order_id" value="{{ o.id or o.esim_reference }}">
+                  <button type="submit" class="btn btn-ghost btn-xs text-danger" style="font-size: 0.7rem; padding: 2px 6px;" title="Terminate &amp; Refund">
+                    Refund
+                  </button>
+                </form>
+                {% endif %}
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div style="text-align: center; padding: 1.75rem 1rem; color: var(--text-muted); font-size: 0.82rem;">
+      No eSIM orders found for this filter. You can order a live eSIM profile from the <a href="{{ url_for('sims.esim') }}" style="color: var(--brand); font-weight: 700;">eSIM Storefront</a>.
+    </div>
+    {% endif %}
   </div>
-  {% else %}
-  <div style="text-align: center; padding: 2.25rem 1rem; color: var(--text-muted); font-size: 0.9rem;">
-    No eSIM orders found for this filter. You can test-order a live eSIM profile from the <a href="{{ url_for('sims.esim') }}" style="color: var(--brand); font-weight: 700;">eSIM Storefront</a>.
-  </div>
-  {% endif %}
 </div>
 
 {# ---- Admin eSIM QR & Credentials Modal ---- #}
 <div id="adminEsimModal" class="modal" role="dialog" aria-hidden="true" style="z-index: 9999;">
-  <div class="modal-box" style="max-width: 500px;">
-    <div class="modal-header">
+  <div class="modal-box" style="max-width: 460px;">
+    <div class="modal-header" style="padding: 0.9rem 1.15rem;">
       <div>
-        <h3 class="modal-title" style="margin: 0; font-size: 1.1rem; font-weight: 800; color: var(--text);" id="admEsimTitle">eSIM Profile Details</h3>
-        <p style="margin: 2px 0 0 0; font-size: 0.78rem; color: var(--text-muted);" id="admEsimSub"></p>
+        <h3 class="modal-title" style="margin: 0; font-size: 0.98rem; font-weight: 800; color: var(--text);" id="admEsimTitle">eSIM Profile Details</h3>
+        <p style="margin: 2px 0 0 0; font-size: 0.74rem; color: var(--text-muted);" id="admEsimSub"></p>
       </div>
       <button type="button" class="modal-close" onclick="closeAdminEsimModal()">&times;</button>
     </div>
-    <div class="modal-body" style="padding: 1.25rem 1.5rem;">
-      <div style="display: flex; flex-direction: column; align-items: center; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-md); padding: 1rem; margin-bottom: 1rem;">
-        <div style="background: #fff; padding: 10px; border-radius: 10px; border: 1px solid #e2e8f0; margin-bottom: 8px;">
-          <img id="admEsimQr" src="" alt="eSIM QR" style="width: 160px; height: 160px; display: block;">
+    <div class="modal-body" style="padding: 1rem 1.15rem;">
+      <div style="display: flex; flex-direction: column; align-items: center; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-md); padding: 0.85rem; margin-bottom: 0.85rem;">
+        <div style="background: #fff; padding: 8px; border-radius: 10px; border: 1px solid #e2e8f0; margin-bottom: 6px;">
+          <img id="admEsimQr" src="" alt="eSIM QR" style="width: 148px; height: 148px; display: block;">
         </div>
-        <div style="font-size: 0.76rem; color: var(--text-muted);">ICCID: <strong style="color: var(--text); font-family: monospace;" id="admEsimIccid"></strong></div>
+        <div style="font-size: 0.72rem; color: var(--text-muted);">ICCID: <strong style="color: var(--text); font-family: monospace;" id="admEsimIccid"></strong></div>
       </div>
 
-      <div style="display: flex; flex-direction: column; gap: 0.55rem; font-size: 0.8rem;">
-        <div style="background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-sm); padding: 0.55rem 0.75rem;">
-          <div style="font-size: 0.68rem; color: var(--text-muted); font-weight: 700; text-transform: uppercase;">SM-DP+ Server</div>
+      <div style="display: flex; flex-direction: column; gap: 0.45rem; font-size: 0.76rem;">
+        <div style="background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-sm); padding: 0.45rem 0.65rem;">
+          <div style="font-size: 0.64rem; color: var(--text-muted); font-weight: 700; text-transform: uppercase;">SM-DP+ Server</div>
           <div style="font-family: monospace; color: var(--text); word-break: break-all;" id="admEsimSmdp"></div>
         </div>
-        <div style="background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-sm); padding: 0.55rem 0.75rem;">
-          <div style="font-size: 0.68rem; color: var(--text-muted); font-weight: 700; text-transform: uppercase;">Activation / Matching ID</div>
+        <div style="background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-sm); padding: 0.45rem 0.65rem;">
+          <div style="font-size: 0.64rem; color: var(--text-muted); font-weight: 700; text-transform: uppercase;">Activation / Matching ID</div>
           <div style="font-family: monospace; color: var(--text); word-break: break-all;" id="admEsimAct"></div>
         </div>
-        <div style="background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-sm); padding: 0.55rem 0.75rem;">
-          <div style="font-size: 0.68rem; color: var(--text-muted); font-weight: 700; text-transform: uppercase;">Full LPA String</div>
-          <div style="font-family: monospace; font-size: 0.74rem; color: var(--text-muted); word-break: break-all;" id="admEsimLpa"></div>
+        <div style="background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-sm); padding: 0.45rem 0.65rem;">
+          <div style="font-size: 0.64rem; color: var(--text-muted); font-weight: 700; text-transform: uppercase;">Full LPA String</div>
+          <div style="font-family: monospace; font-size: 0.7rem; color: var(--text-muted); word-break: break-all;" id="admEsimLpa"></div>
         </div>
       </div>
     </div>
-    <div style="display: flex; justify-content: flex-end; padding: 0.85rem 1.5rem; background: var(--surface-2); border-top: 1px solid var(--border);">
-      <button type="button" class="btn btn-primary btn-sm" onclick="closeAdminEsimModal()">Close</button>
+    <div style="display: flex; justify-content: flex-end; padding: 0.7rem 1.15rem; background: var(--surface-2); border-top: 1px solid var(--border);">
+      <button type="button" class="btn btn-primary btn-sm" style="font-size: 0.76rem;" onclick="closeAdminEsimModal()">Close</button>
     </div>
   </div>
 </div>
 
 <script>
 (function() {
-  // Sync USD <-> NGN custom price inputs on package rows
   document.querySelectorAll('.esim-pkg-form').forEach(function(form) {
     var rate = parseFloat(form.getAttribute('data-rate')) || 1600.0;
     var uIn = form.querySelector('.esim-custom-usd');
@@ -484,7 +725,6 @@
     }
   });
 
-  // Search filter for provisioned eSIM orders
   var searchIn = document.getElementById('admin-esim-order-search');
   var rows = document.querySelectorAll('.admin-esim-order-row');
   if (searchIn) {

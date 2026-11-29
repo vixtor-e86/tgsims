@@ -25,23 +25,54 @@ class EsimProviderClient:
     _cached_variants_time: float = 0.0
     _cached_packages: Optional[List[Dict[str, Any]]] = None
     _cached_packages_time: float = 0.0
+    _cached_country_packages: Dict[str, List[Dict[str, Any]]] = {}
+
+    # Live Production Global Plan References (252 Countries) by GB tier
+    LIVE_GLOBAL_PLAN_REFS: Dict[int, str] = {
+        1: 'CL1DBCXC5VDGLN',
+        3: 'CG3M75T0HXDGLN',
+        5: 'CIJLPKWS2RDGLN',
+        10: 'CQ4O1E3WS1DGLN',
+        20: 'C306BID7SGDGLN',
+        50: 'SG050GB030DGLN',
+    }
+    SANDBOX_GLOBAL_PLAN_REFS: Dict[int, str] = {
+        1: 'SG001GB030DGLN',
+        3: 'SG003GB030DGLN',
+        10: 'SG010GB030DGLN',
+        50: 'SG050GB030DGLN',
+    }
 
     def __init__(self, client_id: str = None, client_secret: str = None, base_url: str = None):
-        self.client_id = (
+        new_id = (
             client_id
             or os.getenv('ESIM_CLIENT_ID')
             or getattr(Config, 'ESIM_CLIENT_ID', '')
         ).strip()
-        self.client_secret = (
+        new_secret = (
             client_secret
             or os.getenv('ESIM_CLIENT_SECRET')
             or getattr(Config, 'ESIM_CLIENT_SECRET', '')
         ).strip()
-        self.base_url = (
+        new_base = (
             base_url
             or os.getenv('ESIM_API_BASE_URL')
-            or getattr(Config, 'ESIM_API_BASE_URL', 'https://connect.test.firsty.app/api/v3')
+            or getattr(Config, 'ESIM_API_BASE_URL', 'https://connect.firsty.app/api/v3')
         ).strip().rstrip('/')
+
+        # Invalidate cached token if credentials or base URL changed
+        if getattr(EsimProviderClient, '_last_base_url', None) != new_base or getattr(EsimProviderClient, '_last_client_id', None) != new_id:
+            EsimProviderClient._token = None
+            EsimProviderClient._token_expires_at = 0.0
+            EsimProviderClient._cached_variants = None
+            EsimProviderClient._cached_packages = None
+            EsimProviderClient._cached_country_packages = {}
+            EsimProviderClient._last_base_url = new_base
+            EsimProviderClient._last_client_id = new_id
+
+        self.client_id = new_id
+        self.client_secret = new_secret
+        self.base_url = new_base
 
     @property
     def is_configured(self) -> bool:
@@ -126,31 +157,55 @@ class EsimProviderClient:
         return 500, {'error': 'Gateway request failed'}
 
     def get_client_info(self) -> Dict[str, Any]:
-        """Fetches white-labeled connectivity gateway status and profile capacity."""
+        """Fetches white-labeled connectivity gateway status, profile capacity, and prepaid carrier balance."""
+        from app.services.settings_service import SettingsService
+        rate = SettingsService.get_usd_ngn_rate()
+        bal_usd = EsimService.get_carrier_balance_usd()
+
         code, data = self._request('GET', '/management/client')
         if code == 200 and isinstance(data.get('data'), dict):
             c_data = data['data']
-            # Count active profiles
+            # If the upstream API ever includes a live numeric balance field, sync it
+            for b_key in ('balance', 'prepaidBalance', 'creditBalance', 'availableBalance', 'walletBalance'):
+                raw_b = c_data.get(b_key)
+                if isinstance(raw_b, (int, float)):
+                    bal_usd = round(float(raw_b), 2)
+                    break
+                elif isinstance(raw_b, dict) and raw_b.get('amount') is not None:
+                    try:
+                        bal_usd = round(float(raw_b['amount']), 2)
+                        break
+                    except Exception:
+                        pass
+
             p_code, p_data = self._request('GET', '/profiles', params={'limit': 100})
             profiles = p_data.get('data', []) if (p_code == 200 and isinstance(p_data, dict)) else []
             max_profiles = (c_data.get('limits') or {}).get('maxProfiles')
             return {
                 'connected': True,
+                'account_name': c_data.get('name') or 'Tgsims',
+                'client_reference': c_data.get('clientReference') or '',
                 'environment': 'Staging / Sandbox Pool' if self.is_sandbox else 'Live Production Network',
                 'is_sandbox': self.is_sandbox,
                 'billing_mode': 'Prepaid Carrier Balance',
+                'balance_usd': bal_usd,
+                'balance_ngn': round(bal_usd * rate, 2),
                 'active_profiles_count': len(profiles),
                 'max_profiles_limit': max_profiles,
                 'default_variant': self.get_default_variant()
             }
         return {
             'connected': False,
+            'account_name': 'Tgsims',
+            'client_reference': '',
             'environment': 'Staging / Sandbox Pool' if self.is_sandbox else 'Live Production Network',
             'is_sandbox': self.is_sandbox,
             'billing_mode': 'Disconnected',
+            'balance_usd': bal_usd,
+            'balance_ngn': round(bal_usd * rate, 2),
             'active_profiles_count': 0,
             'max_profiles_limit': None,
-            'default_variant': 'sandbox' if self.is_sandbox else 'travel'
+            'default_variant': 'sandbox' if self.is_sandbox else 'travel_ota'
         }
 
     def get_variants(self, force_refresh: bool = False) -> List[Dict[str, Any]]:
@@ -176,37 +231,123 @@ class EsimProviderClient:
         for v in variants:
             if v.get('type') == 'esim' and v.get('esimVariant'):
                 return v.get('esimVariant')
-        return 'sandbox' if self.is_sandbox else 'travel'
+        return 'sandbox' if self.is_sandbox else 'travel_ota'
+
+    def get_country_packages(self, country_code: str) -> List[Dict[str, Any]]:
+        """Fetches available single-country packages for a specific 2-letter ISO country code."""
+        cc = (country_code or '').strip().upper()
+        if not cc or len(cc) != 2:
+            return []
+        if cc in EsimProviderClient._cached_country_packages:
+            return EsimProviderClient._cached_country_packages[cc]
+
+        code, data = self._request('GET', '/catalog/packages', params={'countryCode': cc, 'limit': 30})
+        if code == 200 and isinstance(data.get('data'), list):
+            EsimProviderClient._cached_country_packages[cc] = data['data']
+            return data['data']
+        return []
+
+    def resolve_live_plan_reference(self, plan_reference: str, country_code: str = None, data_gb: float = None) -> str:
+        """Resolves a catalog tier plan_reference to the exact live production planReference
+        for either a specific destination country (e.g., SC001GB030DUSN for US 1GB) or Global (252 countries).
+        """
+        raw_ref = (plan_reference or '').strip()
+        gb_int = int(round(float(data_gb))) if data_gb else None
+        if not gb_int:
+            m = re.search(r'(\d{3})GB', raw_ref.upper())
+            if m:
+                gb_int = int(m.group(1))
+            else:
+                gb_int = 1
+
+        if self.is_sandbox:
+            return self.SANDBOX_GLOBAL_PLAN_REFS.get(gb_int, raw_ref or 'SG001GB030DGLN')
+
+        cc = (country_code or '').strip().upper()
+        # For a specific 2-letter country (e.g. US, GB, CA, NG, DE, FR, TR, AE, ZA, GH, KE), prefer the country-specific plan
+        if len(cc) == 2 and cc not in ('EU', 'GL'):
+            c_pkgs = self.get_country_packages(cc)
+            target_mb = gb_int * 1024
+            for p in c_pkgs:
+                cap = int(p.get('capacityMb') or (p.get('allowance') or {}).get('count') or 0)
+                if cap == target_mb and p.get('planReference'):
+                    return p['planReference']
+            # Direct standard pattern fallback: SC{gb:03d}GB030D{CC}N
+            if gb_int in (1, 3, 5, 10, 20, 50):
+                return f"SC{gb_int:03d}GB030D{cc}N"
+
+        # Global or Regional (Europe / Worldwide) 252-country plan reference
+        if raw_ref in self.LIVE_GLOBAL_PLAN_REFS.values():
+            return raw_ref
+        return self.LIVE_GLOBAL_PLAN_REFS.get(gb_int, 'CL1DBCXC5VDGLN')
 
     def get_catalog_packages(self, force_refresh: bool = False) -> List[Dict[str, Any]]:
+        """Returns the canonical data package tiers from the carrier gateway."""
         now = time.time()
         if not force_refresh and EsimProviderClient._cached_packages is not None and (now - EsimProviderClient._cached_packages_time) < 120:
             return EsimProviderClient._cached_packages
 
-        code, data = self._request('GET', '/catalog/packages', params={'limit': 100})
-        if code == 200 and isinstance(data.get('data'), list):
-            EsimProviderClient._cached_packages = data['data']
+        if self.is_sandbox:
+            code, data = self._request('GET', '/catalog/packages', params={'limit': 100})
+            if code == 200 and isinstance(data.get('data'), list):
+                EsimProviderClient._cached_packages = data['data']
+                EsimProviderClient._cached_packages_time = now
+                return data['data']
+            return EsimProviderClient._cached_packages or []
+
+        # In live production, query US tiers to discover the active GB sizes (1GB, 3GB, 5GB, 10GB, 20GB, 50GB)
+        us_pkgs = self.get_country_packages('US')
+        if us_pkgs:
+            canonical = []
+            for p in sorted(us_pkgs, key=lambda x: int(x.get('capacityMb') or 0)):
+                cap_mb = int(p.get('capacityMb') or 1024)
+                gb_int = max(1, int(round(cap_mb / 1024.0)))
+                # Keep canonical plan_reference aligned with our existing DB keys where applicable
+                canon_ref = f"SG{gb_int:03d}GB030DGLN"
+                canonical.append({
+                    'planReference': canon_ref,
+                    'liveGlobalReference': self.LIVE_GLOBAL_PLAN_REFS.get(gb_int, canon_ref),
+                    'name': f"{gb_int} GB • 30 Days",
+                    'type': 'data',
+                    'capacityMb': cap_mb,
+                    'speedKbps': int(p.get('speedKbps') or 100000),
+                    'validity': p.get('validity') or {'unit': 'day', 'count': 30},
+                    'coverage': {'regionName': 'Global (130+ Countries)', 'countryCodes': []}
+                })
+            EsimProviderClient._cached_packages = canonical
             EsimProviderClient._cached_packages_time = now
-            return data['data']
+            return canonical
         return EsimProviderClient._cached_packages or []
 
-    def order_esim(self, plan_reference: str, order_reference: str, esim_variant: str = None) -> Dict[str, Any]:
+    def order_esim(
+        self,
+        plan_reference: str,
+        order_reference: str,
+        esim_variant: str = None,
+        country_code: str = None,
+        data_gb: float = None
+    ) -> Dict[str, Any]:
         """Provisions a brand-new eSIM profile and attaches the requested data package."""
         variant = esim_variant or self.get_default_variant()
+        resolved_plan_ref = self.resolve_live_plan_reference(
+            plan_reference=plan_reference,
+            country_code=country_code,
+            data_gb=data_gb
+        )
         payload = {
             'externalProfileId': order_reference,
             'esimVariant': variant,
             'communicationLanguageCode': 'en',
             'packages': [
                 {
-                    'planReference': plan_reference,
+                    'planReference': resolved_plan_ref,
                     'externalTransactionId': order_reference
                 }
             ]
         }
         code, data = self._request('POST', '/esims', json_body=payload, idempotency_key=str(uuid.uuid4()))
         if code in (200, 201) and isinstance(data.get('data'), dict):
-            return {'success': True, 'data': data['data']}
+            return {'success': True, 'data': data['data'], 'resolved_plan_reference': resolved_plan_ref}
 
         # If sandbox test account reaches its 25-profile limit, reuse an active sandbox profile and attach package
         err_text = str(data).lower()
@@ -288,12 +429,15 @@ class EsimService:
     _client: Optional[EsimProviderClient] = None
     _memory_packages: Dict[str, Dict[str, Any]] = {}
     _memory_orders: List[Dict[str, Any]] = []
+    _carrier_balance_usd: Optional[float] = None
 
     # Default wholesale costs (USD) for initial package plans when B2B API catalog omits price
     DEFAULT_WHOLESALE_USD = {
         'SG001GB030DGLN': 3.20,
         'SG003GB030DGLN': 8.90,
+        'SG005GB030DGLN': 12.50,
         'SG010GB030DGLN': 22.00,
+        'SG020GB030DGLN': 32.00,
         'SG050GB030DGLN': 48.00,
     }
 
@@ -320,6 +464,50 @@ class EsimService:
             'speed': '5G / 4G LTE High-Speed',
             'hotspot': 'Allowed (Unlimited Tethering)',
             'description': 'Seamless high-speed 5G roaming across 39 European countries including UK, Germany, France, Spain, Italy, and Netherlands.'
+        },
+        {
+            'code': 'AFRICA',
+            'name': 'Africa Regional Pass (35+ Countries)',
+            'region': 'Regional & Global',
+            'flag': '🌍',
+            'badge': 'Africa Pass',
+            'networks': 'MTN • Vodacom • Airtel • Safaricom • Orange (4G/5G)',
+            'speed': '4G LTE / 5G High-Speed',
+            'hotspot': 'Allowed (Unlimited Tethering)',
+            'description': 'Multi-country African data roaming covering Nigeria, South Africa, Ghana, Kenya, Egypt, Morocco, Tanzania, Uganda, Senegal, and more.'
+        },
+        {
+            'code': 'ASIA',
+            'name': 'Asia-Pacific Regional Pass (25+ Countries)',
+            'region': 'Regional & Global',
+            'flag': '🌏',
+            'badge': 'Asia Pass',
+            'networks': 'SoftBank • Singtel • AIS • China Mobile • Telstra (5G)',
+            'speed': '5G / 4G LTE High-Speed',
+            'hotspot': 'Allowed (Unlimited Tethering)',
+            'description': 'Unified Asia-Pacific data pass covering Japan, China, South Korea, Singapore, Thailand, Malaysia, Indonesia, India, Australia, and Hong Kong.'
+        },
+        {
+            'code': 'AMERICAS',
+            'name': 'North & Latin America Pass (22+ Countries)',
+            'region': 'Regional & Global',
+            'flag': '🌎',
+            'badge': 'Americas Pass',
+            'networks': 'AT&T • T-Mobile • Rogers • Claro • Vivo (5G/4G)',
+            'speed': '5G / 4G LTE High-Speed',
+            'hotspot': 'Allowed (Unlimited Tethering)',
+            'description': 'Seamless data roaming across the United States, Canada, Mexico, Brazil, Argentina, Colombia, Chile, Peru, and Costa Rica.'
+        },
+        {
+            'code': 'MENA',
+            'name': 'Middle East Regional Pass (12+ Countries)',
+            'region': 'Regional & Global',
+            'flag': '🕌',
+            'badge': 'Middle East',
+            'networks': 'Etisalat (e&) • STC • Ooredoo • Zain • Turkcell (5G)',
+            'speed': '5G / 4G LTE High-Speed',
+            'hotspot': 'Allowed (Unlimited Tethering)',
+            'description': 'High-speed 5G data across the UAE (Dubai), Saudi Arabia, Qatar, Kuwait, Bahrain, Oman, Jordan, Turkey, and Egypt.'
         },
         {
             'code': 'US',
@@ -455,6 +643,87 @@ class EsimService:
         }
     ]
 
+    # Complete dictionary of all 160 individual countries supported by the live production carrier catalog
+    LIVE_SUPPORTED_COUNTRIES: Dict[str, str] = {
+        'AD': 'Andorra', 'AE': 'United Arab Emirates (Dubai)', 'AL': 'Albania', 'AM': 'Armenia',
+        'AN': 'Netherlands Antilles', 'AR': 'Argentina', 'AT': 'Austria', 'AU': 'Australia',
+        'AZ': 'Azerbaijan', 'BA': 'Bosnia & Herzegovina', 'BD': 'Bangladesh', 'BE': 'Belgium',
+        'BF': 'Burkina Faso', 'BG': 'Bulgaria', 'BH': 'Bahrain', 'BJ': 'Benin',
+        'BN': 'Brunei', 'BO': 'Bolivia', 'BR': 'Brazil', 'BS': 'Bahamas',
+        'BW': 'Botswana', 'BZ': 'Belize', 'CA': 'Canada', 'CD': 'Congo (DRC)',
+        'CF': 'Central African Republic', 'CG': 'Republic of the Congo', 'CH': 'Switzerland', 'CI': 'Ivory Coast',
+        'CL': 'Chile', 'CM': 'Cameroon', 'CN': 'China', 'CO': 'Colombia',
+        'CR': 'Costa Rica', 'CU': 'Cuba', 'CY': 'Cyprus', 'CZ': 'Czech Republic',
+        'DE': 'Germany', 'DK': 'Denmark', 'DO': 'Dominican Republic', 'DZ': 'Algeria',
+        'EC': 'Ecuador', 'EE': 'Estonia', 'EG': 'Egypt', 'ES': 'Spain',
+        'FI': 'Finland', 'FJ': 'Fiji', 'FO': 'Faroe Islands', 'FR': 'France',
+        'GA': 'Gabon', 'GB': 'United Kingdom', 'GE': 'Georgia', 'GF': 'French Guiana',
+        'GG': 'Guernsey', 'GH': 'Ghana', 'GI': 'Gibraltar', 'GL': 'Greenland',
+        'GM': 'Gambia', 'GN': 'Guinea', 'GR': 'Greece', 'GT': 'Guatemala',
+        'GU': 'Guam', 'GW': 'Guinea-Bissau', 'GY': 'Guyana', 'HK': 'Hong Kong',
+        'HN': 'Honduras', 'HR': 'Croatia', 'HT': 'Haiti', 'HU': 'Hungary',
+        'ID': 'Indonesia', 'IE': 'Ireland', 'IL': 'Israel', 'IM': 'Isle of Man',
+        'IN': 'India', 'IS': 'Iceland', 'IT': 'Italy', 'JE': 'Jersey',
+        'JM': 'Jamaica', 'JO': 'Jordan', 'JP': 'Japan', 'KE': 'Kenya',
+        'KG': 'Kyrgyzstan', 'KH': 'Cambodia', 'KR': 'South Korea', 'KW': 'Kuwait',
+        'KZ': 'Kazakhstan', 'LA': 'Laos', 'LI': 'Liechtenstein', 'LK': 'Sri Lanka',
+        'LR': 'Liberia', 'LS': 'Lesotho', 'LT': 'Lithuania', 'LU': 'Luxembourg',
+        'LV': 'Latvia', 'MA': 'Morocco', 'MC': 'Monaco', 'MD': 'Moldova',
+        'ME': 'Montenegro', 'MG': 'Madagascar', 'MK': 'North Macedonia', 'ML': 'Mali',
+        'MN': 'Mongolia', 'MO': 'Macau', 'MR': 'Mauritania', 'MT': 'Malta',
+        'MU': 'Mauritius', 'MV': 'Maldives', 'MW': 'Malawi', 'MX': 'Mexico',
+        'MY': 'Malaysia', 'MZ': 'Mozambique', 'NA': 'Namibia', 'NC': 'New Caledonia',
+        'NE': 'Niger', 'NG': 'Nigeria', 'NI': 'Nicaragua', 'NL': 'Netherlands',
+        'NO': 'Norway', 'NP': 'Nepal', 'NZ': 'New Zealand', 'OM': 'Oman',
+        'PA': 'Panama', 'PE': 'Peru', 'PF': 'French Polynesia', 'PH': 'Philippines',
+        'PK': 'Pakistan', 'PL': 'Poland', 'PR': 'Puerto Rico', 'PT': 'Portugal',
+        'PY': 'Paraguay', 'QA': 'Qatar', 'RE': 'Réunion', 'RO': 'Romania',
+        'RS': 'Serbia', 'RU': 'Russia', 'RW': 'Rwanda', 'SA': 'Saudi Arabia',
+        'SC': 'Seychelles', 'SE': 'Sweden', 'SG': 'Singapore', 'SI': 'Slovenia',
+        'SK': 'Slovakia', 'SN': 'Senegal', 'SR': 'Suriname', 'SV': 'El Salvador',
+        'SZ': 'Eswatini', 'TD': 'Chad', 'TH': 'Thailand', 'TJ': 'Tajikistan',
+        'TL': 'East Timor', 'TN': 'Tunisia', 'TR': 'Turkey', 'TW': 'Taiwan',
+        'TZ': 'Tanzania', 'UA': 'Ukraine', 'UG': 'Uganda', 'US': 'United States',
+        'UY': 'Uruguay', 'UZ': 'Uzbekistan', 'VN': 'Vietnam', 'ZA': 'South Africa'
+    }
+
+    @staticmethod
+    def _iso2_to_flag(cc: str) -> str:
+        """Converts a 2-letter ISO country code into its Unicode flag emoji."""
+        code = (cc or '').strip().upper()
+        if len(code) != 2 or not code.isalpha():
+            return '🌍'
+        if code == 'AN':
+            return '🇨🇼'
+        return chr(127397 + ord(code[0])) + chr(127397 + ord(code[1]))
+
+    @classmethod
+    def get_all_destinations(cls) -> List[Dict[str, Any]]:
+        """Returns the full list of all 166 available destinations:
+        - 6 Regional & Global multi-country passes
+        - 12 Featured Popular Countries first
+        - All remaining 148 countries from the live API sorted A-Z
+        """
+        featured = list(cls.DESTINATION_TEMPLATES)
+        seen_codes = {d['code'].upper() for d in featured}
+
+        extra_countries = []
+        for cc, cname in sorted(cls.LIVE_SUPPORTED_COUNTRIES.items(), key=lambda kv: kv[1]):
+            if cc.upper() in seen_codes:
+                continue
+            extra_countries.append({
+                'code': cc.upper(),
+                'name': cname,
+                'region': 'Popular Countries',
+                'flag': cls._iso2_to_flag(cc),
+                'badge': f'{cc.upper()} 4G/5G',
+                'networks': f'{cname} Tier-1 4G LTE / 5G Partner Networks',
+                'speed': '4G LTE / 5G High-Speed',
+                'hotspot': 'Allowed (Unlimited Tethering)',
+                'description': f'Instant {cname} travel & local data eSIM with automatic connection to top national 4G/5G cellular towers.'
+            })
+        return featured + extra_countries
+
     _locks_guard = threading.Lock()
     _user_purchase_locks: Dict[str, threading.Lock] = {}
 
@@ -462,7 +731,75 @@ class EsimService:
     def get_client(cls) -> EsimProviderClient:
         if cls._client is None:
             cls._client = EsimProviderClient()
+        else:
+            # Refresh if env or Config changed
+            cur_id = (os.getenv('ESIM_CLIENT_ID') or getattr(Config, 'ESIM_CLIENT_ID', '')).strip()
+            cur_base = (os.getenv('ESIM_API_BASE_URL') or getattr(Config, 'ESIM_API_BASE_URL', '')).strip().rstrip('/')
+            if cur_id != cls._client.client_id or cur_base != cls._client.base_url:
+                cls._client = EsimProviderClient()
         return cls._client
+
+    @classmethod
+    def get_carrier_balance_usd(cls) -> float:
+        """Returns the current tracked prepaid balance ($ USD) in the live eSIM carrier account."""
+        if cls._carrier_balance_usd is not None:
+            return round(float(cls._carrier_balance_usd), 2)
+
+        admin = get_supabase_admin()
+        if admin:
+            try:
+                res = admin.table('service_price_overrides')\
+                    .select('override_price_usd')\
+                    .eq('service_code', '__esim_carrier_balance__')\
+                    .limit(1)\
+                    .execute()
+                if res.data and res.data[0].get('override_price_usd') is not None:
+                    cls._carrier_balance_usd = round(float(res.data[0]['override_price_usd']), 2)
+                    return cls._carrier_balance_usd
+            except Exception:
+                pass
+
+        # Default to $5.00 funded balance and persist it
+        cls._carrier_balance_usd = 5.00
+        cls.set_carrier_balance_usd(5.00)
+        return 5.00
+
+    @classmethod
+    def set_carrier_balance_usd(cls, amount_usd: float) -> bool:
+        """Sets/syncs the prepaid carrier balance ($ USD) displayed in the Admin panel."""
+        val = round(max(0.0, float(amount_usd or 0.0)), 2)
+        cls._carrier_balance_usd = val
+        admin = get_supabase_admin()
+        if admin:
+            try:
+                from app.services.settings_service import SettingsService
+                rate = SettingsService.get_usd_ngn_rate()
+                now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
+                row = {
+                    'service_code': '__esim_carrier_balance__',
+                    'service_name': 'eSIM Carrier Prepaid Balance',
+                    'provider_type': '5sim',
+                    'override_price_usd': val,
+                    'override_price_ngn': round(val * rate, 2),
+                    'notes': 'Tracked live eSIM carrier account balance ($ USD)',
+                    'updated_at': now_iso
+                }
+                existing = admin.table('service_price_overrides').select('id').eq('service_code', '__esim_carrier_balance__').limit(1).execute()
+                if existing.data:
+                    admin.table('service_price_overrides').update(row).eq('id', existing.data[0]['id']).execute()
+                else:
+                    admin.table('service_price_overrides').insert(row).execute()
+            except Exception as e:
+                print(f"[EsimService] set_carrier_balance_usd DB note: {e}")
+        return True
+
+    @classmethod
+    def adjust_carrier_balance_usd(cls, delta_usd: float) -> float:
+        """Adjusts the tracked carrier balance by delta_usd (e.g. -wholesale_cost when an eSIM is provisioned)."""
+        cur = cls.get_carrier_balance_usd()
+        new_bal = round(max(0.0, cur + float(delta_usd)), 2)
+        cls.set_carrier_balance_usd(new_bal)
+        return new_bal
 
     @staticmethod
     def _clean_white_label_text(text: str) -> str:
@@ -731,20 +1068,22 @@ class EsimService:
 
     @classmethod
     def get_storefront_catalog(cls) -> List[Dict[str, Any]]:
-        """Builds the 3-column storefront destination + data package catalog using active eSIM packages.
+        """Builds the 3-column storefront destination + data package catalog using active eSIM packages
+        across all 166 supported countries and regional passes.
         Never exposes wholesale cost or internal provider metadata to the client DOM.
         """
         active_pkgs = [p for p in cls.get_admin_packages() if p.get('is_active', True)]
+        all_dests = cls.get_all_destinations()
+        regional_codes = {'GLOBAL', 'EU', 'AFRICA', 'ASIA', 'AMERICAS', 'MENA'}
 
         catalog = []
-        for dest in cls.DESTINATION_TEMPLATES:
+        for dest in all_dests:
             d_copy = dict(dest)
             dest_code = dest['code'].upper()
             plans = []
             for pkg in active_pkgs:
                 c_codes = pkg.get('country_codes') or []
-                # Include package if it's global, matches the destination country, or c_codes is empty
-                if dest_code not in ('GLOBAL', 'EU') and c_codes and dest_code not in c_codes:
+                if dest_code not in regional_codes and c_codes and dest_code not in c_codes:
                     continue
                 plans.append({
                     'id': pkg['plan_reference'],
@@ -810,12 +1149,14 @@ class EsimService:
             if not pkg:
                 return {'success': False, 'message': 'Selected eSIM data plan is invalid or no longer active.'}
 
-            dest = next((d for d in cls.DESTINATION_TEMPLATES if d['code'].upper() == clean_country), None)
+            all_dests = cls.get_all_destinations()
+            dest = next((d for d in all_dests if d['code'].upper() == clean_country), None)
             if not dest:
                 return {'success': False, 'message': 'Selected destination country is invalid.'}
 
+            regional_codes = {'GLOBAL', 'EU', 'AFRICA', 'ASIA', 'AMERICAS', 'MENA'}
             c_codes = pkg.get('country_codes') or []
-            if clean_country not in ('GLOBAL', 'EU') and c_codes and clean_country not in c_codes:
+            if clean_country not in regional_codes and c_codes and clean_country not in c_codes:
                 return {'success': False, 'message': 'Selected data package does not cover the requested destination.'}
 
             plan_ref = pkg['plan_reference']
@@ -866,7 +1207,12 @@ class EsimService:
                     return {'success': False, 'message': deduct_res.get('message', 'Failed to deduct wallet balance.')}
 
             # 3. Provision live eSIM via v3 API; auto-refund wallet immediately if carrier fails
-            api_res = client.order_esim(plan_reference=plan_ref, order_reference=order_ref)
+            api_res = client.order_esim(
+                plan_reference=plan_ref,
+                order_reference=order_ref,
+                country_code=dest['code'],
+                data_gb=float(pkg.get('data_gb') or 1.0)
+            )
             if not api_res.get('success'):
                 if charge_wallet:
                     try:
@@ -884,6 +1230,12 @@ class EsimService:
                     'success': False,
                     'message': api_res.get('message') or 'Unable to allocate eSIM profile right now. Your wallet has not been charged.'
                 }
+
+            if not is_sandbox_order and wholesale_usd > 0:
+                try:
+                    cls.adjust_carrier_balance_usd(-wholesale_usd)
+                except Exception:
+                    pass
 
             api_data = api_res['data']
             prof_ref = str(api_data.get('profileReference') or '')

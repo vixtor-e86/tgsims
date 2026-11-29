@@ -98,11 +98,11 @@
             '<span class="buy-list-flag">' + (d.flag || "🌐") + "</span>" +
             '<div class="buy-list-text">' +
               '<span class="buy-list-primary">' + d.name + "</span>" +
-              '<span class="buy-list-secondary">' + (d.plans ? d.plans.length : 0) + " Data Plans • 4G/5G</span>" +
+              '<span class="buy-list-secondary">' + (d.plans ? d.plans.length : 0) + " Plans • 4G/5G</span>" +
             "</div>" +
           "</div>" +
           '<div class="buy-list-meta">' +
-            '<span style="font-size:0.75rem; font-weight:600; color:var(--text-muted);">From ' + startPrice + "</span>" +
+            '<span style="font-size:0.71rem; font-weight:700; color:var(--brand); white-space:nowrap;">' + startPrice + "</span>" +
           "</div>";
 
         row.addEventListener("click", function () {
@@ -145,15 +145,15 @@
 
         card.innerHTML =
           '<div class="buy-op-info">' +
-            '<div class="buy-op-name" style="display:flex; align-items:center; gap:6px;">' +
+            '<div class="buy-op-name" style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">' +
               "<span>" + (isSelected ? "✓ " : "") + p.label + "</span>" +
               badgeHtml +
             "</div>" +
-            '<span class="buy-op-stock">' + state.selectedDest.networks + "</span>" +
+            '<span class="buy-op-stock">4G LTE / 5G • Instant QR • Hotspot</span>' +
           "</div>" +
-          '<div style="text-align:right;">' +
+          '<div style="text-align:right; flex-shrink:0;">' +
             '<div class="buy-op-price" data-usd="' + p.retail_usd + '">' + formatted + "</div>" +
-            '<span style="font-size:0.7rem; color:var(--text-muted); font-weight:normal;">$' + Number(p.retail_usd).toFixed(2) + "</span>" +
+            '<span style="font-size:0.68rem; color:var(--text-muted); font-weight:normal;">$' + Number(p.retail_usd).toFixed(2) + "</span>" +
           "</div>";
 
         card.addEventListener("click", function () {

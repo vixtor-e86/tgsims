@@ -16,6 +16,7 @@ DEFAULT_SETTINGS = {
     'esim_markup_percent': 35.00,
     'esim_min_profit_usd': 1.50,
     'esim_enabled': False,
+    'esim_carrier_balance_usd': 5.00,
     'reactivation_fee_usd': 1.00,
     'crypto_deposit_address': '',
     'squad_enabled': True,
@@ -286,7 +287,10 @@ class SettingsService:
                 .select('*')\
                 .order('service_name', desc=False)\
                 .execute()
-            cls._overrides_cache = res.data or []
+            cls._overrides_cache = [
+                r for r in (res.data or [])
+                if not str(r.get('service_code', '')).startswith('__')
+            ]
             cls._overrides_cache_time = now
             return cls._overrides_cache
         except Exception as e:

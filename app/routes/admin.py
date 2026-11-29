@@ -127,6 +127,14 @@ def index():
     pending_deposits = DBService.get_all_deposits_admin(status_filter='pending', limit=5)
     recent_orders = DBService.get_all_orders_admin(limit=6)
 
+    # eSIM Carrier Gateway Status & Balance
+    esim_gateway_info = None
+    try:
+        from app.services.esim_service import EsimService
+        esim_gateway_info = EsimService.get_client().get_client_info()
+    except Exception as esim_e:
+        print(f"[Admin] Error fetching eSIM gateway status: {esim_e}")
+
     return render_template(
         'admin/index.html',
         stats=stats,
@@ -139,6 +147,7 @@ def index():
         virtualsms_err=virtualsms_err,
         tv_status=tv_status,
         tv_balance=tv_balance,
+        esim_gateway_info=esim_gateway_info,
         pending_deposits=pending_deposits,
         recent_orders=recent_orders,
         active_page='overview'
@@ -1192,6 +1201,15 @@ def esims():
         elif action == 'sync_esim_packages':
             ok, msg, _ = EsimService.sync_packages_from_api()
             flash(msg, 'success' if ok else 'error')
+
+        elif action == 'update_esim_carrier_balance':
+            raw_bal = (request.form.get('carrier_balance_usd') or '').replace('$', '').replace(',', '').strip()
+            try:
+                new_bal = round(max(0.0, float(raw_bal or 0.0)), 2)
+                EsimService.set_carrier_balance_usd(new_bal)
+                flash(f'eSIM Carrier Prepaid Balance updated to ${new_bal:.2f} USD.', 'success')
+            except Exception as e:
+                flash(f'Invalid balance amount: {e}', 'error')
 
         elif action == 'update_esim_package':
             plan_ref = (request.form.get('plan_reference') or '').strip()
