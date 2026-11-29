@@ -48,6 +48,7 @@ def require_admin():
 
         admin_only_endpoints = (
             'admin.pricing',
+            'admin.esims',
             'admin.users',
             'admin.update_user_role',
             'admin.adjust_user_balance',
@@ -1150,6 +1151,121 @@ def notifications():
         notifications=all_notifs,
         users=all_users,
         active_page='notifications'
+    )
+
+
+# =============================================================================
+# ADMIN TRAVEL & GLOBAL DATA eSIM CONTROL CENTER
+# =============================================================================
+
+@admin_bp.route('/esims', methods=['GET', 'POST'])
+def esims():
+    """Admin Control Center for Travel & Global Data eSIMs:
+    - Gateway connectivity & capacity status
+    - Global eSIM markup %, min profit floor ($), and Public Storefront visibility toggle
+    - Per-package wholesale cost, custom retail price overrides (USD & NGN), and active toggle
+    - All provisioned eSIM profiles monitoring, live usage sync, suspend/reactivate, and refund
+    """
+    from app.services.esim_service import EsimService
+
+    if request.method == 'POST':
+        action = (request.form.get('action') or '').strip()
+
+        if action == 'update_esim_settings':
+            try:
+                raw_pct = request.form.get('esim_markup_percent', '35.0')
+                raw_floor = request.form.get('esim_min_profit_usd', '1.50')
+                esim_pct = float(raw_pct) if raw_pct != '' else 35.0
+                esim_floor = round(float(raw_floor), 4) if raw_floor != '' else 1.50
+                esim_enabled = 'esim_enabled' in request.form
+
+                SettingsService.update_settings({
+                    'esim_markup_percent': esim_pct,
+                    'esim_min_profit_usd': esim_floor,
+                    'esim_enabled': esim_enabled
+                })
+                vis_msg = 'Public to all users' if esim_enabled else 'Restricted to Administrators only'
+                flash(f'eSIM settings updated! Markup: +{esim_pct}%, Floor: ${esim_floor:.2f}, Visibility: {vis_msg}.', 'success')
+            except Exception as e:
+                flash(f'Failed to update eSIM settings: {e}', 'error')
+
+        elif action == 'sync_esim_packages':
+            ok, msg, _ = EsimService.sync_packages_from_api()
+            flash(msg, 'success' if ok else 'error')
+
+        elif action == 'update_esim_package':
+            plan_ref = (request.form.get('plan_reference') or '').strip()
+            raw_w = (request.form.get('wholesale_price_usd') or '').replace('$', '').replace(',', '').strip()
+            raw_c_usd = (request.form.get('custom_price_usd') or '').replace('$', '').replace(',', '').strip()
+            raw_c_ngn = (request.form.get('custom_price_ngn') or '').replace('₦', '').replace(',', '').strip()
+            is_active = request.form.get('is_active', '1') == '1'
+
+            try:
+                rate = SettingsService.get_usd_ngn_rate()
+                w_usd = round(float(raw_w), 4) if raw_w else None
+                c_usd = round(float(raw_c_usd), 4) if raw_c_usd else None
+                c_ngn = round(float(raw_c_ngn), 2) if raw_c_ngn else None
+
+                if c_usd is None and c_ngn is not None and c_ngn > 0:
+                    c_usd = round(c_ngn / rate, 4)
+                elif c_ngn is None and c_usd is not None and c_usd > 0:
+                    c_ngn = round(c_usd * rate, 2)
+
+                ok = EsimService.update_package_pricing(
+                    plan_reference=plan_ref,
+                    wholesale_price_usd=w_usd,
+                    custom_price_usd=c_usd,
+                    custom_price_ngn=c_ngn,
+                    is_active=is_active,
+                    clear_custom=(c_usd is None and c_ngn is None)
+                )
+                if ok:
+                    flash(f'Package pricing updated for {plan_ref}.', 'success')
+                else:
+                    flash(f'Could not update package {plan_ref}.', 'error')
+            except Exception as e:
+                flash(f'Error updating eSIM package: {e}', 'error')
+
+        elif action == 'reset_esim_package':
+            plan_ref = (request.form.get('plan_reference') or '').strip()
+            ok = EsimService.update_package_pricing(plan_reference=plan_ref, clear_custom=True)
+            flash(f'Package {plan_ref} reverted to automatic dynamic markup.' if ok else 'Failed to reset package.', 'info' if ok else 'error')
+
+        elif action == 'esim_lifecycle':
+            order_id = (request.form.get('order_id') or '').strip()
+            operation = (request.form.get('operation') or '').strip().lower()
+            res = EsimService.manage_esim_lifecycle_admin(order_id=order_id, operation=operation)
+            flash(res.get('message', 'Lifecycle operation completed.'), 'success' if res.get('success') else 'error')
+
+        elif action == 'esim_refresh_usage':
+            order_id = (request.form.get('order_id') or '').strip()
+            res = EsimService.refresh_esim_usage(order_id=order_id, is_admin=True)
+            flash(res.get('message', 'Usage synchronized.'), 'success' if res.get('success') else 'error')
+
+        elif action == 'esim_refund':
+            order_id = (request.form.get('order_id') or '').strip()
+            reason = (request.form.get('reason') or 'Refunded by Administrator').strip()
+            res = EsimService.refund_esim_order_admin(order_id=order_id, reason=reason)
+            flash(res.get('message', 'Refund processed.'), 'success' if res.get('success') else 'error')
+
+        return redirect(url_for('admin.esims'))
+
+    status_filter = request.args.get('status', 'all')
+    settings = SettingsService.get_settings()
+    esim_cfg = EsimService.get_esim_settings()
+    gateway_info = EsimService.get_client().get_client_info()
+    packages = EsimService.get_admin_packages()
+    esim_orders = EsimService.get_all_esims_admin(status_filter=status_filter, limit=100)
+
+    return render_template(
+        'admin/esims.html',
+        settings=settings,
+        esim_cfg=esim_cfg,
+        gateway_info=gateway_info,
+        packages=packages,
+        esim_orders=esim_orders,
+        status_filter=status_filter,
+        active_page='esims'
     )
 
 

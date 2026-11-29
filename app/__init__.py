@@ -126,6 +126,7 @@ def create_app(config_class=Config):
                 wallet_balance_usd = float(wallet.get('balance', 0.00))
             ngn_rate = SettingsService.get_usd_ngn_rate()
             react_fee = SettingsService.get_reactivation_fee()
+            esim_enabled = bool(SettingsService.get_settings().get('esim_enabled', False))
             admin_support_badge = None
             if isinstance(user, dict) and user.get('role') in ('admin', 'support'):
                 try:
@@ -136,6 +137,7 @@ def create_app(config_class=Config):
             return {
                 'NGN_PER_USD': ngn_rate,
                 'REACTIVATION_FEE_USD': react_fee,
+                'ESIM_ENABLED': esim_enabled,
                 'BRAND': 'Tgsims',
                 'current_user': user if isinstance(user, dict) else None,
                 'wallet_balance_usd': wallet_balance_usd,

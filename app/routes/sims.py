@@ -328,19 +328,23 @@ def otp_history():
 @sims_bp.route('/esims', endpoint='esims')
 @sims_bp.route('/buy-esim', endpoint='buy_esim')
 def esim():
-    """Travel & Global Data eSIM Marketplace — Restricted strictly to Administrators while in UI preview."""
+    """Travel & Global Data eSIM Marketplace."""
     from flask import flash
+    from app.services.esim_service import EsimService
     user = _require_user()
     if not user:
         return redirect(url_for('auth.login'))
 
-    if user.get('role') != 'admin':
-        flash('The eSIM Marketplace is currently in private administrator preview.', 'info')
+    esim_cfg = EsimService.get_esim_settings()
+    is_admin = (user.get('role') == 'admin')
+    if not esim_cfg.get('esim_enabled') and not is_admin:
+        flash('The Travel eSIM Marketplace is currently in private administrator preview.', 'info')
         return redirect(url_for('dashboard.index'))
 
-    catalog = SIMProviderService.get_esim_catalog()
-    esims_list = SIMProviderService.get_user_esims(user['id'])
+    catalog = EsimService.get_storefront_catalog()
+    esims_list = EsimService.get_user_esims(user['id'])
     wallet = DBService.get_wallet(user['id'])
+    gateway_info = EsimService.get_client().get_client_info() if is_admin else {}
 
     why = [
         {'icon': 'globe', 'title': '130+ Countries Covered', 'text': 'Local, regional, and global 4G/5G data plans with zero roaming surprises.'},
@@ -355,7 +359,9 @@ def esim():
         esims=esims_list,
         wallet=wallet,
         why=why,
-        user=user
+        user=user,
+        esim_enabled=esim_cfg.get('esim_enabled', False),
+        gateway_info=gateway_info
     )
 
 

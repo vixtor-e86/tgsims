@@ -1807,22 +1807,43 @@ def api_tiktok_track():
 
 @api_bp.route('/purchase-esim', methods=['POST'])
 def api_purchase_esim():
-    """Admin-only eSIM preview order endpoint (ready for live eSIM API provider integration)."""
-    user = session.get('user')
-    if not isinstance(user, dict) or not user.get('id'):
+    """Provisions a live Travel & Global Data eSIM profile via EsimService."""
+    from app.services.esim_service import EsimService
+    user = _get_current_user()
+    if not isinstance(user, dict) or not user.get('id') or user.get('id') == 'demo-user-id':
         return jsonify({'success': False, 'message': 'Authentication required.'}), 401
 
-    if user.get('role') != 'admin':
-        return jsonify({'success': False, 'message': 'Access restricted. Administrator preview only.'}), 403
+    is_admin = (user.get('role') == 'admin')
+    cfg = EsimService.get_esim_settings()
+    if not cfg.get('esim_enabled') and not is_admin:
+        return jsonify({'success': False, 'message': 'Travel eSIM service is currently restricted to administrators.'}), 403
 
     data = request.get_json(silent=True) or {}
-    country_code = (data.get('country_code') or 'US').strip().upper()
+    country_code = (data.get('country_code') or 'GLOBAL').strip().upper()
     plan_id = (data.get('plan_id') or '').strip()
 
-    res = SIMProviderService.create_preview_esim(
+    res = EsimService.purchase_esim(
         user_id=user['id'],
         country_code=country_code,
-        plan_id=plan_id
+        plan_id=plan_id,
+        is_admin=is_admin
+    )
+    return jsonify(res), (200 if res.get('success') else 400)
+
+
+@api_bp.route('/esim/refresh-usage/<order_id>', methods=['POST'])
+def api_refresh_esim_usage(order_id):
+    """Synchronizes live eSIM data usage and network status."""
+    from app.services.esim_service import EsimService
+    user = _get_current_user()
+    if not isinstance(user, dict) or not user.get('id') or user.get('id') == 'demo-user-id':
+        return jsonify({'success': False, 'message': 'Authentication required.'}), 401
+
+    is_admin = (user.get('role') == 'admin')
+    res = EsimService.refresh_esim_usage(
+        order_id=order_id,
+        user_id=user['id'],
+        is_admin=is_admin
     )
     return jsonify(res), (200 if res.get('success') else 400)
 

@@ -3793,122 +3793,19 @@ class SIMProviderService:
 
     @classmethod
     def get_esim_catalog(cls) -> list:
-        """Returns the Travel & Global Data eSIM catalog with NGN & USD prices calculated."""
-        from app.services.settings_service import SettingsService
-        try:
-            ngn_rate = SettingsService.get_usd_ngn_rate()
-        except Exception:
-            ngn_rate = 1600.00
-
-        catalog = []
-        for dest in cls.ESIM_DESTINATIONS:
-            d_copy = dict(dest)
-            plans = []
-            for p in dest.get('plans', []):
-                p_copy = dict(p)
-                r_usd = round(float(p['retail_usd']), 2)
-                r_ngn = round(r_usd * ngn_rate, 2)
-                p_copy['retail_usd'] = r_usd
-                p_copy['retail_ngn'] = r_ngn
-                p_copy['formatted_usd'] = f"${r_usd:.2f}"
-                p_copy['formatted_ngn'] = f"₦{r_ngn:,.2f}"
-                plans.append(p_copy)
-            d_copy['plans'] = plans
-            d_copy['starting_usd'] = min(p['retail_usd'] for p in plans) if plans else 0.0
-            d_copy['starting_ngn'] = round(d_copy['starting_usd'] * ngn_rate, 2)
-            catalog.append(d_copy)
-        return catalog
+        """Returns the Travel & Global Data eSIM catalog backed by EsimService."""
+        from app.services.esim_service import EsimService
+        return EsimService.get_storefront_catalog()
 
     @classmethod
     def get_user_esims(cls, user_id: str) -> list:
-        """Returns active/preview eSIM profiles for the admin preview table."""
-        if not cls._admin_preview_esims:
-            import datetime
-            now_utc = datetime.datetime.now(datetime.timezone.utc)
-            exp_dt = now_utc + datetime.timedelta(days=30)
-            cls._admin_preview_esims.append({
-                'id': 'esim-preview-101',
-                'esim_reference': 'TGS-ESIM-84920A',
-                'user_id': user_id,
-                'country_code': 'US',
-                'country_name': 'United States',
-                'flag': '🇺🇸',
-                'plan_id': 'us-5gb-30d',
-                'plan_label': '5 GB • 30 Days',
-                'data_total_gb': 5.0,
-                'data_used_gb': 1.25,
-                'data_percent': 25,
-                'duration_days': 30,
-                'networks': 'AT&T • T-Mobile 5G',
-                'iccid': '8901260882310495821',
-                'smdp_address': 'rsp.truphone.com',
-                'activation_code': 'JQ-209481-TGSIMS-88412',
-                'lpa_string': 'LPA:1$rsp.truphone.com$JQ-209481-TGSIMS-88412',
-                'apn': 'automatically configured (truphone.com)',
-                'price_usd': 8.00,
-                'status': 'active',
-                'created_at': now_utc.strftime('%Y-%m-%d %H:%M'),
-                'expires_at': exp_dt.strftime('%b %d, %Y'),
-                'is_preview': True
-            })
-        return list(cls._admin_preview_esims)
+        """Returns active eSIM profiles for the user backed by EsimService."""
+        from app.services.esim_service import EsimService
+        return EsimService.get_user_esims(user_id)
 
     @classmethod
-    def create_preview_esim(cls, user_id: str, country_code: str, plan_id: str) -> dict:
-        """Creates a simulated eSIM order in Admin UI Preview Mode (no wallet charge until live API is connected)."""
-        import uuid
-        import random
-        import datetime
-
-        catalog = cls.get_esim_catalog()
-        dest = next((d for d in catalog if d['code'].upper() == str(country_code or '').upper()), catalog[0])
-        plan = next((p for p in dest['plans'] if p['id'] == plan_id), dest['plans'][0])
-
-        now_utc = datetime.datetime.now(datetime.timezone.utc)
-        days = int(plan.get('days', 30))
-        exp_dt = now_utc + datetime.timedelta(days=days)
-
-        ref = f"TGS-ESIM-{uuid.uuid4().hex[:6].upper()}"
-        iccid = f"8901260{random.randint(100000000000, 999999999999)}"
-        act_code = f"TG-{uuid.uuid4().hex[:6].upper()}-{uuid.uuid4().hex[:6].upper()}"
-        smdp = "smdp.io.tgsims.network"
-        lpa = f"LPA:1${smdp}${act_code}"
-
-        raw_gb = str(plan.get('data_gb', '5 GB')).split()[0]
-        try:
-            total_gb = float(raw_gb)
-        except Exception:
-            total_gb = 50.0  # Unlimited representation
-
-        new_esim = {
-            'id': f"esim-{uuid.uuid4().hex[:8]}",
-            'esim_reference': ref,
-            'user_id': user_id,
-            'country_code': dest['code'],
-            'country_name': dest['name'],
-            'flag': dest.get('flag', '🌐'),
-            'plan_id': plan['id'],
-            'plan_label': plan['label'],
-            'data_total_gb': total_gb,
-            'data_used_gb': 0.0,
-            'data_percent': 0,
-            'duration_days': days,
-            'networks': dest.get('networks', '5G / 4G LTE Partner Network'),
-            'iccid': iccid,
-            'smdp_address': smdp,
-            'activation_code': act_code,
-            'lpa_string': lpa,
-            'apn': 'Automatic (Global Roaming)',
-            'price_usd': plan['retail_usd'],
-            'status': 'active',
-            'created_at': now_utc.strftime('%Y-%m-%d %H:%M'),
-            'expires_at': exp_dt.strftime('%b %d, %Y'),
-            'is_preview': True
-        }
-        cls._admin_preview_esims.insert(0, new_esim)
-        return {
-            'success': True,
-            'esim': new_esim,
-            'message': f"Admin Preview: {dest['name']} ({plan['label']}) eSIM generated! Click 'View QR & Setup' to inspect the installation modal."
-        }
+    def create_preview_esim(cls, user_id: str, country_code: str, plan_id: str, is_admin: bool = True) -> dict:
+        """Purchases/provisions a live eSIM order via EsimService."""
+        from app.services.esim_service import EsimService
+        return EsimService.purchase_esim(user_id=user_id, country_code=country_code, plan_id=plan_id, is_admin=is_admin)
 

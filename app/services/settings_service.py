@@ -13,6 +13,9 @@ DEFAULT_SETTINGS = {
     'fivesim_min_profit_usd': 0.25,
     'textverified_markup_percent': 25.00,
     'textverified_min_profit_usd': 0.50,
+    'esim_markup_percent': 35.00,
+    'esim_min_profit_usd': 1.50,
+    'esim_enabled': False,
     'reactivation_fee_usd': 1.00,
     'crypto_deposit_address': '',
     'squad_enabled': True,
@@ -191,6 +194,12 @@ class SettingsService:
             clean_data['textverified_markup_percent'] = float(updates['textverified_markup_percent'])
         if 'textverified_min_profit_usd' in updates and updates['textverified_min_profit_usd'] is not None:
             clean_data['textverified_min_profit_usd'] = round(float(updates['textverified_min_profit_usd']), 4)
+        if 'esim_markup_percent' in updates and updates['esim_markup_percent'] is not None:
+            clean_data['esim_markup_percent'] = float(updates['esim_markup_percent'])
+        if 'esim_min_profit_usd' in updates and updates['esim_min_profit_usd'] is not None:
+            clean_data['esim_min_profit_usd'] = round(float(updates['esim_min_profit_usd']), 4)
+        if 'esim_enabled' in updates:
+            clean_data['esim_enabled'] = bool(updates['esim_enabled'])
         if 'reactivation_fee_usd' in updates:
             clean_data['reactivation_fee_usd'] = round(float(updates['reactivation_fee_usd']), 4)
         if 'crypto_deposit_address' in updates:

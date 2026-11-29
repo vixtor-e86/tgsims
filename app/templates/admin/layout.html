@@ -248,6 +248,9 @@
         <a href="{{ url_for('admin.pricing') }}" class="admin-nav-link {% if request.endpoint == 'admin.pricing' or active_page == 'pricing' %}is-active{% endif %}">
           {{ icon('tag') }} <span>Pricing</span>
         </a>
+        <a href="{{ url_for('admin.esims') }}" class="admin-nav-link {% if request.endpoint == 'admin.esims' or active_page == 'esims' %}is-active{% endif %}">
+          {{ icon('globe') }} <span>eSIMs</span>
+        </a>
         {% endif %}
 
         <a href="{{ url_for('admin.support') }}" class="admin-nav-link {% if request.endpoint == 'admin.support' or active_page == 'support' %}is-active{% endif %}" id="adminNavSupportLink">

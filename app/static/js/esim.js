@@ -196,7 +196,7 @@
       if (submitBtn) {
         submitBtn.disabled = false;
         submitBtn.innerHTML =
-          '<svg class="tg-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:6px;"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg> Generate Preview eSIM (' +
+          '<svg class="tg-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:6px;"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg> Purchase Data eSIM Now (' +
           formattedPrice +
           ")";
       }
@@ -317,6 +317,31 @@
         } catch (err) {
           console.error(err);
         }
+        return;
+      }
+      var refreshBtn = e.target.closest('[data-action="refresh-esim-usage"]');
+      if (refreshBtn) {
+        var orderId = refreshBtn.getAttribute("data-id");
+        if (!orderId) return;
+        refreshBtn.disabled = true;
+        fetch("/api/esim/refresh-usage/" + encodeURIComponent(orderId), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" }
+        })
+          .then(function (r) { return r.json(); })
+          .then(function (data) {
+            refreshBtn.disabled = false;
+            if (data && data.success) {
+              if (window.toast) window.toast(data.message || "Usage synced!", "success");
+              setTimeout(function () { window.location.reload(); }, 500);
+            } else {
+              if (window.toast) window.toast((data && data.message) || "Could not refresh usage.", "error");
+            }
+          })
+          .catch(function () {
+            refreshBtn.disabled = false;
+            if (window.toast) window.toast("Network error refreshing usage.", "error");
+          });
         return;
       }
       if (e.target.closest("[data-esim-modal-close]") || e.target === modal) {

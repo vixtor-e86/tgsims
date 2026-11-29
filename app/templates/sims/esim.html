@@ -4,24 +4,35 @@
 {% block title %}Travel &amp; Global Data eSIM | {{ BRAND }}{% endblock %}
 
 {% block page %}
-{# ---- Admin-Only Preview Notice Banner ---- #}
+{# ---- Admin Status & Control Notice Banner (Shown only to Administrators) ---- #}
+{% if user and user.role == 'admin' %}
 <div style="background:rgba(37, 99, 235, 0.08); border:1px solid rgba(37, 99, 235, 0.28); border-radius:var(--r-lg); padding:0.85rem 1.1rem; margin-bottom:var(--sp-5); display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
   <div style="display:flex; align-items:center; gap:10px;">
     <span style="width:32px; height:32px; border-radius:var(--r-full); background:var(--brand); color:#fff; display:grid; place-items:center; flex-shrink:0;">
       {{ icon('shield') }}
     </span>
     <div>
-      <div style="font-size:0.84rem; font-weight:700; color:var(--text); display:flex; align-items:center; gap:8px;">
-        <span>Admin-Only UI Preview Mode</span>
-        <span class="badge badge-brand badge-xs">Hidden from regular users</span>
+      <div style="font-size:0.84rem; font-weight:700; color:var(--text); display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+        <span>eSIM Network Gateway Connected</span>
+        {% if esim_enabled %}
+          <span class="badge badge-success badge-xs">Public Storefront Live</span>
+        {% else %}
+          <span class="badge badge-brand badge-xs">Admin-Only Mode (Hidden from regular users)</span>
+        {% endif %}
+        {% if gateway_info and gateway_info.is_sandbox %}
+          <span class="badge badge-info badge-xs">Sandbox / Test Pool</span>
+        {% endif %}
       </div>
       <p style="font-size:0.75rem; color:var(--text-muted); margin:2px 0 0 0;">
-        Only administrators can view and test this page. Test orders generate a sample QR code &amp; SM-DP+ profile without deducting wallet funds until your live eSIM API credentials are connected.
+        Live eSIM API provisioning is active. Orders generate real LPA QR codes, ICCIDs, and PIN/PUK credentials. Manage package pricing and public visibility in the Admin eSIM Control Center.
       </p>
     </div>
   </div>
-  <span class="badge badge-info" style="font-size:0.72rem; padding:4px 10px;">Awaiting Live API Keys</span>
+  <a href="{{ url_for('admin.esims') }}" class="btn btn-primary btn-sm" style="font-weight:700;">
+    {{ icon('settings') }} Manage eSIMs in Admin
+  </a>
 </div>
+{% endif %}
 
 <div class="page-head">
   <div>
@@ -95,10 +106,24 @@
             <span style="font-size:0.8rem; color:var(--text);">{{ e.expires_at }}</span>
           </td>
           <td>
-            <span class="badge badge-success badge-dot">Active • Ready</span>
+            {% if e.status == 'active' %}
+              <span class="badge badge-success badge-dot">Active • Ready</span>
+            {% elif e.status == 'suspended' %}
+              <span class="badge badge-warning badge-dot">Suspended</span>
+            {% elif e.status in ('terminated', 'cancelled', 'refunded') %}
+              <span class="badge badge-danger badge-dot">{{ e.status|capitalize }}</span>
+            {% else %}
+              <span class="badge badge-info badge-dot">{{ e.status|capitalize }}</span>
+            {% endif %}
           </td>
           <td class="text-right">
             <div style="display:inline-flex; gap:6px; align-items:center; justify-content:flex-end;">
+              <button type="button" class="btn btn-secondary btn-sm"
+                      data-action="refresh-esim-usage"
+                      data-id="{{ e.id or e.esim_reference }}"
+                      title="Sync live data usage">
+                {{ icon('refresh') }}
+              </button>
               <button type="button" class="btn btn-primary btn-sm"
                       data-action="open-esim-qr"
                       data-esim='{{ e|tojson }}'>
@@ -361,5 +386,5 @@
 
 {% block scripts %}
   {{ super() if super else '' }}
-  <script src="{{ url_for('static', filename='js/esim.js') }}?v=1"></script>
+  <script src="{{ url_for('static', filename='js/esim.js') }}?v=2"></script>
 {% endblock %}
