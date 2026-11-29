@@ -15,8 +15,7 @@ UPDATE public.platform_settings
 SET
     esim_markup_percent = COALESCE(esim_markup_percent, 35.00),
     esim_min_profit_usd = COALESCE(esim_min_profit_usd, 1.5000),
-    esim_enabled = COALESCE(esim_enabled, FALSE)
-WHERE id = 1;
+    esim_enabled = COALESCE(esim_enabled, FALSE);
 
 
 -- 2. Create esim_packages Table (Admin Price Control & Catalog Cache)
