@@ -329,25 +329,18 @@ def otp_history():
 @sims_bp.route('/buy-esim', endpoint='buy_esim')
 def esim():
     """Travel & Global Data eSIM Marketplace."""
-    from flask import flash
     from app.services.esim_service import EsimService
     user = _require_user()
     if not user:
         return redirect(url_for('auth.login'))
 
     esim_cfg = EsimService.get_esim_settings()
-    is_admin = (user.get('role') == 'admin')
-    if not esim_cfg.get('esim_enabled') and not is_admin:
-        flash('The Travel eSIM Marketplace is currently in private administrator preview.', 'info')
-        return redirect(url_for('dashboard.index'))
-
     catalog = EsimService.get_storefront_catalog()
     esims_list = EsimService.get_user_esims(user['id'])
     wallet = DBService.get_wallet(user['id'])
-    gateway_info = EsimService.get_client().get_client_info() if is_admin else {}
 
     why = [
-        {'icon': 'globe', 'title': '130+ Countries Covered', 'text': 'Local, regional, and global 4G/5G data plans with zero roaming surprises.'},
+        {'icon': 'globe', 'title': '160+ Countries Covered', 'text': 'Local, regional, and global 4G/5G data plans with zero roaming surprises.'},
         {'icon': 'bolt', 'title': 'Instant QR Activation', 'text': 'Scan your eSIM QR code or copy the SM-DP+ code and connect in under 60 seconds.'},
         {'icon': 'smartphone', 'title': 'Keep Your WhatsApp & SIM', 'text': 'Use your physical SIM for calls/SMS while routing high-speed data through your eSIM.'},
         {'icon': 'refresh', 'title': 'Hotspot & Top-Up Ready', 'text': 'Full mobile hotspot tethering supported with instant data package top-ups.'},
@@ -360,8 +353,7 @@ def esim():
         wallet=wallet,
         why=why,
         user=user,
-        esim_enabled=esim_cfg.get('esim_enabled', False),
-        gateway_info=gateway_info
+        esim_enabled=esim_cfg.get('esim_enabled', True)
     )
 
 

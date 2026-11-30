@@ -318,18 +318,18 @@
       </form>
     </div>
 
-    {# Card 3: Storefront Visibility #}
+    {# Card 3: Service Status (Live vs Maintenance Mode) #}
     <div class="esim-kpi-card">
-      <div class="esim-kpi-label">Storefront Visibility</div>
+      <div class="esim-kpi-label">eSIM Purchasing Status</div>
       <div style="display: flex; align-items: center; gap: 0.45rem; margin-top: 0.35rem;">
         {% if esim_cfg.esim_enabled %}
-          <span class="badge badge-success" style="font-size: 0.74rem; font-weight: 700;">Public (All Users)</span>
+          <span class="badge badge-success" style="font-size: 0.74rem; font-weight: 700;">Live (Purchasing Active)</span>
         {% else %}
-          <span class="badge badge-brand" style="font-size: 0.74rem; font-weight: 700;">Admin-Only Preview</span>
+          <span class="badge badge-warning" style="font-size: 0.74rem; font-weight: 700;">Under Maintenance (Paused)</span>
         {% endif %}
       </div>
       <div class="esim-kpi-foot">
-        {{ 'Visible in customer sidebar & store' if esim_cfg.esim_enabled else 'Hidden from regular users until enabled' }}
+        {{ 'All users can purchase eSIM data plans' if esim_cfg.esim_enabled else 'Page visible, but purchases paused for all users' }}
       </div>
     </div>
 
@@ -391,18 +391,18 @@
 
       <div class="esim-settings-toggle-box" style="background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-sm); padding: 0.7rem 0.85rem; display: flex; align-items: center;">
         <label style="display: flex; align-items: flex-start; gap: 0.6rem; cursor: pointer; user-select: none; margin: 0;">
-          <input type="checkbox" name="esim_enabled" value="1" {% if esim_cfg.esim_enabled %}checked{% endif %} style="width: 16px; height: 16px; margin-top: 2px; accent-color: var(--brand);">
+          <input type="checkbox" name="esim_maintenance" value="1" {% if not esim_cfg.esim_enabled %}checked{% endif %} style="width: 16px; height: 16px; margin-top: 2px; accent-color: #f59e0b;">
           <div>
             <div style="font-weight: 700; font-size: 0.81rem; color: var(--text); display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap;">
-              <span>Enable Public eSIM Storefront</span>
+              <span>Put eSIM Under Maintenance (Pause Purchases)</span>
               {% if esim_cfg.esim_enabled %}
                 <span class="badge badge-success" style="font-size: 0.63rem; padding: 1px 6px;">LIVE</span>
               {% else %}
-                <span class="badge badge-brand" style="font-size: 0.63rem; padding: 1px 6px;">ADMIN ONLY</span>
+                <span class="badge badge-warning" style="font-size: 0.63rem; padding: 1px 6px;">MAINTENANCE</span>
               {% endif %}
             </div>
             <div style="font-size: 0.71rem; color: var(--text-muted); margin-top: 0.15rem; line-height: 1.35;">
-              Keep unchecked while testing. Check when ready to open Travel eSIMs to all customers.
+              Leave unticked for normal live sales. When ticked, the Travel eSIM page stays visible, but anyone trying to purchase (users &amp; admins) will see a "System Under Maintenance" notice.
             </div>
           </div>
         </label>
@@ -506,6 +506,71 @@
         </form>
       </div>
       {% endfor %}
+    </div>
+
+    {# ---- Country / Region Specific Price Overrides ---- #}
+    <div style="margin-top: 1.15rem; padding-top: 1rem; border-top: 1px dashed var(--border);">
+      <div style="margin-bottom: 0.65rem;">
+        <div style="font-size: 0.84rem; font-weight: 800; color: var(--text);">
+          Country / Region Specific Selling Price Overrides (Optional)
+        </div>
+        <div style="font-size: 0.72rem; color: var(--text-muted);">
+          Because upstream carrier wholesale costs vary by destination country (e.g. Nigeria vs United States vs Global), you can set a custom retail price for any specific country &amp; data tier below.
+        </div>
+      </div>
+
+      <form action="{{ url_for('admin.esims') }}" method="POST" class="esim-pkg-form" data-rate="{{ esim_cfg.ngn_per_usd_rate }}" style="display: flex; align-items: flex-end; gap: 0.5rem; flex-wrap: wrap; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-sm); padding: 0.7rem;">
+        <input type="hidden" name="action" value="set_esim_country_override">
+
+        <div class="esim-mini-field" style="flex: 1 1 180px;">
+          <label>Destination Country / Region</label>
+          <select name="country_code" class="input input-sm" required>
+            {% for d in (all_destinations or []) %}
+            <option value="{{ d.code }}">{{ d.flag }} {{ d.name }} ({{ d.code }})</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="esim-mini-field" style="flex: 1 1 150px;">
+          <label>Data Package Tier</label>
+          <select name="plan_reference" class="input input-sm" required>
+            {% for pkg in packages %}
+            <option value="{{ pkg.plan_reference }}">{{ pkg.plan_name }} (Default {{ pkg.formatted_usd }})</option>
+            {% endfor %}
+            <option value="ALL">All Plans in Selected Country</option>
+          </select>
+        </div>
+
+        <div class="esim-mini-field" style="width: 110px;">
+          <label>Custom Retail ($)</label>
+          <input type="number" step="any" min="0.01" name="override_price_usd" placeholder="e.g. 6.50" class="input input-sm esim-custom-usd">
+        </div>
+
+        <div class="esim-mini-field" style="width: 125px;">
+          <label>Custom Retail (₦)</label>
+          <input type="number" step="any" min="1" name="override_price_ngn" placeholder="e.g. 10400" class="input input-sm esim-custom-ngn">
+        </div>
+
+        <button type="submit" class="btn btn-primary btn-xs" style="height: 29px; padding: 0 0.85rem; font-size: 0.75rem; font-weight: 700;">
+          Save Country Price
+        </button>
+      </form>
+
+      {% if country_overrides and country_overrides|length > 0 %}
+      <div style="display: flex; flex-wrap: wrap; gap: 0.45rem; margin-top: 0.65rem;">
+        {% for ov in country_overrides %}
+        <div style="display: inline-flex; align-items: center; gap: 0.45rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-sm); padding: 0.3rem 0.55rem; font-size: 0.74rem;">
+          <span><strong>{{ ov.flag }} {{ ov.country_name }}</strong> • {{ ov.plan_label }}:</span>
+          <strong style="color: var(--hue-success);">${{ '%.2f'|format(ov.override_price_usd) }} (₦{{ '{:,.0f}'.format(ov.override_price_ngn) }})</strong>
+          <form action="{{ url_for('admin.esims') }}" method="POST" style="margin: 0; display: inline;">
+            <input type="hidden" name="action" value="delete_esim_country_override">
+            <input type="hidden" name="override_id" value="{{ ov.id }}">
+            <button type="submit" class="btn btn-ghost btn-xs text-danger" style="padding: 0 4px; height: 20px; font-size: 0.72rem;" title="Remove override">&times;</button>
+          </form>
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
     </div>
   </div>
 

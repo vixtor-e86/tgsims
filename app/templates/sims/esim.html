@@ -226,40 +226,10 @@
   }
 </style>
 
-{# ---- Admin Status & Control Notice Banner (Shown only to Administrators) ---- #}
-{% if user and user.role == 'admin' %}
-<div class="esim-page-banner">
-  <div style="display:flex; align-items:center; gap:9px; min-width:0; flex:1;">
-    <span style="width:28px; height:28px; border-radius:var(--r-full); background:var(--brand); color:#fff; display:grid; place-items:center; flex-shrink:0;">
-      {{ icon('shield') }}
-    </span>
-    <div style="min-width:0;">
-      <div style="font-size:0.79rem; font-weight:700; color:var(--text); display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-        <span>eSIM Gateway Connected</span>
-        {% if esim_enabled %}
-          <span class="badge badge-success badge-xs" style="font-size:0.65rem;">Public Live</span>
-        {% else %}
-          <span class="badge badge-brand badge-xs" style="font-size:0.65rem;">Admin-Only Preview</span>
-        {% endif %}
-        {% if gateway_info %}
-          <span class="badge badge-neutral badge-xs" style="font-size:0.65rem;">Pool Balance: ${{ '%.2f'|format(gateway_info.balance_usd|default(5.0)) }}</span>
-        {% endif %}
-      </div>
-      <p style="font-size:0.71rem; color:var(--text-muted); margin:1px 0 0 0;">
-        Live eSIM provisioning is active. Manage profit rules, carrier balance, and public visibility in the Admin Control Center.
-      </p>
-    </div>
-  </div>
-  <a href="{{ url_for('admin.esims') }}" class="btn btn-primary btn-sm" style="font-size:0.74rem; padding:0.38rem 0.75rem; font-weight:700; flex-shrink:0;">
-    {{ icon('settings') }} Admin eSIM Controls
-  </a>
-</div>
-{% endif %}
-
 <div class="page-head" style="margin-bottom: 0.9rem;">
   <div>
     <h1 class="page-title" style="font-size: clamp(1.18rem, 2.2vw, 1.42rem);">{{ icon('globe') }} Travel &amp; Global Data eSIM</h1>
-    <p class="page-subtitle" style="font-size: 0.8rem;">Instant 4G/5G international data plans via QR code across 130+ countries. No physical SIM card required.</p>
+    <p class="page-subtitle" style="font-size: 0.8rem;">Instant 4G/5G international data plans via QR code across 160+ countries. No physical SIM card required.</p>
   </div>
 </div>
 

@@ -15,7 +15,7 @@ DEFAULT_SETTINGS = {
     'textverified_min_profit_usd': 0.50,
     'esim_markup_percent': 35.00,
     'esim_min_profit_usd': 1.50,
-    'esim_enabled': False,
+    'esim_enabled': True,
     'esim_carrier_balance_usd': 5.00,
     'reactivation_fee_usd': 1.00,
     'crypto_deposit_address': '',

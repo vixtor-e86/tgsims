@@ -1186,17 +1186,42 @@ def esims():
                 raw_floor = request.form.get('esim_min_profit_usd', '1.50')
                 esim_pct = float(raw_pct) if raw_pct != '' else 35.0
                 esim_floor = round(float(raw_floor), 4) if raw_floor != '' else 1.50
-                esim_enabled = 'esim_enabled' in request.form
+                # Checkbox is "Put eSIM Under Maintenance" -> when ticked, esim_enabled = False
+                esim_maintenance = 'esim_maintenance' in request.form
+                esim_enabled = not esim_maintenance
 
                 SettingsService.update_settings({
                     'esim_markup_percent': esim_pct,
                     'esim_min_profit_usd': esim_floor,
                     'esim_enabled': esim_enabled
                 })
-                vis_msg = 'Public to all users' if esim_enabled else 'Restricted to Administrators only'
-                flash(f'eSIM settings updated! Markup: +{esim_pct}%, Floor: ${esim_floor:.2f}, Visibility: {vis_msg}.', 'success')
+                vis_msg = 'Under Maintenance (All purchases paused)' if esim_maintenance else 'LIVE (Active for all users)'
+                flash(f'eSIM settings updated! Markup: +{esim_pct}%, Floor: ${esim_floor:.2f}, Status: {vis_msg}.', 'success')
             except Exception as e:
                 flash(f'Failed to update eSIM settings: {e}', 'error')
+
+        elif action == 'set_esim_country_override':
+            cc = (request.form.get('country_code') or '').strip().upper()
+            pref = (request.form.get('plan_reference') or 'ALL').strip().upper()
+            raw_u = (request.form.get('override_price_usd') or '').replace('$', '').replace(',', '').strip()
+            raw_n = (request.form.get('override_price_ngn') or '').replace('₦', '').replace(',', '').strip()
+            try:
+                u_val = float(raw_u) if raw_u else None
+                n_val = float(raw_n) if raw_n else None
+                ok = EsimService.set_country_price_override(cc, pref, retail_usd=u_val, retail_ngn=n_val)
+                if ok:
+                    flash(f'Country eSIM price override saved for {cc} ({pref}).', 'success')
+                else:
+                    flash('Please enter a valid price greater than zero.', 'error')
+            except Exception as e:
+                flash(f'Error saving country override: {e}', 'error')
+
+        elif action == 'delete_esim_country_override':
+            ov_id = (request.form.get('override_id') or '').strip()
+            if ov_id and SettingsService.delete_price_override(ov_id):
+                flash('Country eSIM price override removed.', 'info')
+            else:
+                flash('Could not remove override.', 'error')
 
         elif action == 'sync_esim_packages':
             ok, msg, _ = EsimService.sync_packages_from_api()
@@ -1273,6 +1298,8 @@ def esims():
     esim_cfg = EsimService.get_esim_settings()
     gateway_info = EsimService.get_client().get_client_info()
     packages = EsimService.get_admin_packages()
+    country_overrides = EsimService.get_country_price_overrides()
+    all_destinations = EsimService.get_all_destinations()
     esim_orders = EsimService.get_all_esims_admin(status_filter=status_filter, limit=100)
 
     return render_template(
@@ -1281,6 +1308,8 @@ def esims():
         esim_cfg=esim_cfg,
         gateway_info=gateway_info,
         packages=packages,
+        country_overrides=country_overrides,
+        all_destinations=all_destinations,
         esim_orders=esim_orders,
         status_filter=status_filter,
         active_page='esims'

@@ -826,19 +826,86 @@ class EsimService:
 
     @classmethod
     def get_esim_settings(cls) -> Dict[str, Any]:
-        """Returns (esim_markup_percent, esim_min_profit_usd, esim_enabled, ngn_rate)."""
+        """Returns (esim_markup_percent, esim_min_profit_usd, esim_enabled, esim_maintenance, ngn_rate)."""
         from app.services.settings_service import SettingsService
         settings = SettingsService.get_settings()
         pct = float(settings.get('esim_markup_percent') if settings.get('esim_markup_percent') is not None else 35.0)
         floor = float(settings.get('esim_min_profit_usd') if settings.get('esim_min_profit_usd') is not None else 1.50)
-        enabled = bool(settings.get('esim_enabled', False))
+        raw_enabled = settings.get('esim_enabled')
+        enabled = True if raw_enabled is None else bool(raw_enabled)
         rate = SettingsService.get_usd_ngn_rate()
         return {
             'esim_markup_percent': pct,
             'esim_min_profit_usd': floor,
             'esim_enabled': enabled,
+            'esim_maintenance': (not enabled),
             'ngn_per_usd_rate': rate
         }
+
+    @classmethod
+    def get_country_price_overrides(cls) -> List[Dict[str, Any]]:
+        """Returns all country-specific eSIM price overrides (service_code starting with 'esim:')."""
+        from app.services.settings_service import SettingsService
+        rate = SettingsService.get_usd_ngn_rate()
+        all_ov = SettingsService.get_price_overrides()
+        dest_map = {d['code'].upper(): d for d in cls.get_all_destinations()}
+        pkg_map = {p['plan_reference'].upper(): p for p in cls.get_admin_packages()}
+
+        out = []
+        for r in all_ov:
+            sc = str(r.get('service_code') or '').strip()
+            if not sc.lower().startswith('esim:'):
+                continue
+            parts = sc.split(':')
+            if len(parts) < 3:
+                continue
+            cc = parts[1].upper()
+            plan_ref = parts[2].upper()
+            dest = dest_map.get(cc, {'name': cc, 'flag': '🌍'})
+            pkg = pkg_map.get(plan_ref)
+            u_val = round(float(r.get('override_price_usd') or 0.0), 2)
+            n_val = round(float(r.get('override_price_ngn') or (u_val * rate)), 2)
+            out.append({
+                'id': r.get('id'),
+                'service_code': sc,
+                'country_code': cc,
+                'country_name': dest.get('name', cc),
+                'flag': dest.get('flag', '🌍'),
+                'plan_reference': plan_ref,
+                'plan_label': 'All Plans in Country' if plan_ref == 'ALL' else (pkg['plan_name'] if pkg else plan_ref),
+                'override_price_usd': u_val,
+                'override_price_ngn': n_val,
+                'notes': r.get('notes') or ''
+            })
+        return out
+
+    @classmethod
+    def set_country_price_override(cls, country_code: str, plan_reference: str, retail_usd: float = None, retail_ngn: float = None) -> bool:
+        """Sets a custom retail price override for a specific country + eSIM package tier (or 'ALL' tiers in that country)."""
+        from app.services.settings_service import SettingsService
+        cc = (country_code or '').strip().upper()
+        pref = (plan_reference or 'ALL').strip().upper()
+        if not cc:
+            return False
+        rate = SettingsService.get_usd_ngn_rate()
+        if retail_usd is None and retail_ngn is not None and float(retail_ngn) > 0:
+            retail_usd = round(float(retail_ngn) / rate, 4)
+        elif retail_ngn is None and retail_usd is not None and float(retail_usd) > 0:
+            retail_ngn = round(float(retail_usd) * rate, 2)
+        if not retail_usd or float(retail_usd) <= 0:
+            return False
+
+        dest = next((d for d in cls.get_all_destinations() if d['code'].upper() == cc), {'name': cc})
+        sc = f"esim:{cc.lower()}:{pref.lower()}"
+        sname = f"eSIM {dest['name']} ({pref})"
+        return SettingsService.set_price_override(
+            service_code=sc,
+            service_name=sname,
+            provider_type='5sim',
+            override_price_usd=float(retail_usd),
+            override_price_ngn=float(retail_ngn),
+            notes=f"Country eSIM override for {dest['name']}"
+        )
 
     @classmethod
     def calculate_plan_retail_price(
@@ -1072,9 +1139,19 @@ class EsimService:
         across all 166 supported countries and regional passes.
         Never exposes wholesale cost or internal provider metadata to the client DOM.
         """
+        cfg = cls.get_esim_settings()
+        rate = cfg['ngn_per_usd_rate']
         active_pkgs = [p for p in cls.get_admin_packages() if p.get('is_active', True)]
         all_dests = cls.get_all_destinations()
         regional_codes = {'GLOBAL', 'EU', 'AFRICA', 'ASIA', 'AMERICAS', 'MENA'}
+
+        # Load country-specific eSIM overrides map: (cc, plan_ref) -> (usd, ngn)
+        ov_map: Dict[Tuple[str, str], Tuple[float, float]] = {}
+        for ov in cls.get_country_price_overrides():
+            ov_map[(ov['country_code'].upper(), ov['plan_reference'].upper())] = (
+                float(ov['override_price_usd']),
+                float(ov['override_price_ngn'])
+            )
 
         catalog = []
         for dest in all_dests:
@@ -1085,6 +1162,15 @@ class EsimService:
                 c_codes = pkg.get('country_codes') or []
                 if dest_code not in regional_codes and c_codes and dest_code not in c_codes:
                     continue
+                pref_up = pkg['plan_reference'].upper()
+                if (dest_code, pref_up) in ov_map:
+                    r_usd, r_ngn = ov_map[(dest_code, pref_up)]
+                elif (dest_code, 'ALL') in ov_map:
+                    r_usd, r_ngn = ov_map[(dest_code, 'ALL')]
+                else:
+                    r_usd = round(pkg['retail_usd'], 2)
+                    r_ngn = round(pkg['retail_ngn'], 2)
+
                 plans.append({
                     'id': pkg['plan_reference'],
                     'plan_reference': pkg['plan_reference'],
@@ -1093,10 +1179,10 @@ class EsimService:
                     'days': pkg['validity_days'],
                     'label': pkg['plan_name'],
                     'badge': pkg.get('badge') or '4G/5G',
-                    'retail_usd': round(pkg['retail_usd'], 2),
-                    'retail_ngn': round(pkg['retail_ngn'], 2),
-                    'formatted_usd': pkg['formatted_usd'],
-                    'formatted_ngn': pkg['formatted_ngn']
+                    'retail_usd': round(r_usd, 2),
+                    'retail_ngn': round(r_ngn, 2),
+                    'formatted_usd': f"${r_usd:.2f}",
+                    'formatted_ngn': f"₦{r_ngn:,.2f}"
                 })
             if not plans:
                 continue
@@ -1132,8 +1218,11 @@ class EsimService:
             return {'success': False, 'message': 'Destination country and data package ID are required.'}
 
         cfg = cls.get_esim_settings()
-        if not cfg['esim_enabled'] and not is_admin:
-            return {'success': False, 'message': 'Travel eSIM service is currently restricted to administrators.'}
+        if not cfg['esim_enabled']:
+            return {
+                'success': False,
+                'message': 'Travel eSIM system is currently under maintenance. Please try again shortly.'
+            }
 
         user_lock = cls._get_user_lock(str(user_id))
         if not user_lock.acquire(blocking=False):
@@ -1163,6 +1252,14 @@ class EsimService:
             plan_label = pkg['plan_name']
             retail_usd = round(float(pkg['retail_usd']), 2)
             retail_ngn = round(float(pkg['retail_ngn']), 2)
+
+            # Apply country-specific override if set by admin
+            for ov in cls.get_country_price_overrides():
+                if ov['country_code'].upper() == clean_country and ov['plan_reference'].upper() in (plan_ref.upper(), 'ALL'):
+                    retail_usd = round(float(ov['override_price_usd']), 2)
+                    retail_ngn = round(float(ov['override_price_ngn']), 2)
+                    if ov['plan_reference'].upper() == plan_ref.upper():
+                        break
             wholesale_usd = round(float(pkg.get('wholesale_price_usd') or 0.0), 4)
             profit_usd = round(retail_usd - wholesale_usd, 4)
             ngn_rate = cfg['ngn_per_usd_rate']
