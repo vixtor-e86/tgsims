@@ -1683,25 +1683,202 @@ class SIMProviderService:
         }
 
     @classmethod
+    def _extract_valid_tv_sms(cls, tv_client, verification) -> Optional[dict]:
+        """Checks TextVerified SMS inbox for a verification and returns the first valid SMS dict, or None."""
+        import datetime
+        items = list(tv_client.sms.list(verification) or [])
+        if not items:
+            return None
+
+        v_created = getattr(verification, 'created_at', None)
+        valid_sms = None
+        for cand in items:
+            if v_created and hasattr(cand, 'created_at') and cand.created_at:
+                c_dt = cand.created_at
+                if c_dt.tzinfo is None:
+                    c_dt = c_dt.replace(tzinfo=datetime.timezone.utc)
+                vc_dt = v_created
+                if vc_dt.tzinfo is None:
+                    vc_dt = vc_dt.replace(tzinfo=datetime.timezone.utc)
+                # Allow 15s leniency for network/server clock skew
+                if (c_dt - vc_dt).total_seconds() >= -15:
+                    valid_sms = cand
+                    break
+            else:
+                valid_sms = cand
+                break
+
+        if not valid_sms:
+            return None
+
+        raw_code = getattr(valid_sms, 'parsed_code', None)
+        raw_text = getattr(valid_sms, 'sms_content', None) or ""
+        code = raw_code or cls._extract_code_from_text(raw_text)
+        if not code and raw_text:
+            code = raw_text.strip()
+        sms_id = getattr(valid_sms, 'id', str(len(items)))
+        return {
+            'has_sms': True,
+            'sms_code': code,
+            'full_sms': raw_text or (f"Your verification code is: {code}" if code else "Verification code received."),
+            'provider_sms_id': sms_id
+        }
+
+    @classmethod
     def cancel_order(cls, provider_order_id: str) -> dict:
-        """Cancels order with provider."""
+        """Cancels order with provider and verifies TextVerified actually cancelled it before allowing a refund."""
         if provider_order_id and str(provider_order_id).startswith('TXTV-'):
             tv_id = str(provider_order_id)[5:]
             if tv_id.startswith('DEMO-'):
                 return {'success': True}
             tv_client = cls.get_textverified_client()
-            if tv_client:
+            if not tv_client:
+                return {'success': False, 'message': 'Verification carrier client unavailable.'}
+
+            try:
+                verification = tv_client.verifications.details(tv_id)
+                st = (verification.state.value if hasattr(verification.state, 'value') else str(verification.state)).lower()
+
+                # 1. Always check if SMS already arrived on TextVerified first
+                sms_hit = cls._extract_valid_tv_sms(tv_client, verification)
+                if sms_hit:
+                    sms_hit.update({
+                        'success': False,
+                        'already_received': True,
+                        'message': 'Cannot cancel order: verification code has already arrived.'
+                    })
+                    return sms_hit
+
+                # 2. Already cancelled on TextVerified -> safe to refund
+                if 'cancel' in st:
+                    return {'success': True, 'already_cancelled': True}
+
+                # 3. Completed on TextVerified -> never refund
+                if 'complet' in st:
+                    return {
+                        'success': False,
+                        'already_received': True,
+                        'message': 'Cannot cancel order: verification has already completed on the carrier.'
+                    }
+
+                # 4. Check TextVerified's can_cancel flag before calling cancel
+                can_cancel = getattr(getattr(verification, 'cancel', None), 'can_cancel', None)
+                if can_cancel is False:
+                    return {
+                        'success': False,
+                        'cannot_cancel': True,
+                        'message': 'Carrier policy: early cancellation is not permitted right now. Please wait for the SMS or expiration.'
+                    }
+
+                # 5. Execute cancel on TextVerified, then re-verify state
+                cancel_err = None
                 try:
                     tv_client.verifications.cancel(tv_id)
+                except Exception as ce:
+                    cancel_err = str(ce)
+
+                v_after = tv_client.verifications.details(tv_id)
+                st_after = (v_after.state.value if hasattr(v_after.state, 'value') else str(v_after.state)).lower()
+                if 'cancel' in st_after:
                     return {'success': True}
-                except Exception as e:
-                    print(f"[SIMProviderService] TextVerified cancel_order error: {e}")
-                    return {'success': False, 'message': str(e)}
+
+                sms_after = cls._extract_valid_tv_sms(tv_client, v_after)
+                if sms_after:
+                    sms_after.update({
+                        'success': False,
+                        'already_received': True,
+                        'message': 'Cannot cancel order: verification code arrived just before cancellation.'
+                    })
+                    return sms_after
+
+                if 'complet' in st_after:
+                    return {
+                        'success': False,
+                        'already_received': True,
+                        'message': 'Cannot cancel order: verification has already completed on the carrier.'
+                    }
+
+                return {
+                    'success': False,
+                    'cannot_cancel': True,
+                    'message': cancel_err or f'Carrier did not confirm cancellation (state: {st_after}).'
+                }
+            except Exception as e:
+                print(f"[SIMProviderService] TextVerified cancel_order error: {e}")
+                return {'success': False, 'message': f'Carrier cancellation check failed: {e}'}
 
         client = cls.get_client()
         if client.is_configured and provider_order_id and not str(provider_order_id).startswith('SIM-') and not str(provider_order_id).startswith('USCA-'):
             return client.cancel_order(str(provider_order_id))
         return {'success': True}
+
+    @classmethod
+    def safe_cancel_and_refund(cls, order: dict, user_id: str, reason: str, is_react: bool = False) -> dict:
+        """Cancels an order with the upstream carrier FIRST, saves any newly arrived SMS instead of
+        refunding if a code arrived, and only refunds the user wallet when cancellation is confirmed.
+        """
+        from app.services.db_service import DBService
+
+        order_id = order.get('id') or order.get('order_reference')
+        prov_id = str(order.get('provider_order_id') or '')
+
+        if not is_react and prov_id and not prov_id.startswith('SIM-') and not prov_id.startswith('USCA-'):
+            is_txtv = prov_id.startswith('TXTV-')
+            cancel_res = cls.cancel_order(prov_id)
+
+            if cancel_res.get('already_received'):
+                if cancel_res.get('sms_code') or cancel_res.get('full_sms'):
+                    code = cancel_res.get('sms_code') or cancel_res.get('full_sms')
+                    text = cancel_res.get('full_sms') or f"Your verification code is: {code}"
+                    DBService.update_order_sms(
+                        order_id=order_id,
+                        sms_code=code,
+                        full_sms=text,
+                        sender=order.get('service_name', 'Verification'),
+                        provider_sms_id=cancel_res.get('provider_sms_id', '')
+                    )
+                return {
+                    'success': False,
+                    'already_received': True,
+                    'sms_code': cancel_res.get('sms_code'),
+                    'full_sms': cancel_res.get('full_sms'),
+                    'message': cancel_res.get('message') or 'Cannot cancel order: verification code has already arrived.'
+                }
+
+            if not cancel_res.get('success'):
+                raw_err = str(cancel_res.get('message', '')).lower()
+                if is_txtv:
+                    # Never refund a TextVerified order if TextVerified did not confirm cancellation
+                    return {
+                        'success': False,
+                        'message': cancel_res.get('message') or 'Carrier did not permit cancellation for this order.'
+                    }
+                # For SMSCode, double-check if SMS arrived before allowing expired/not-found fallback
+                sms_chk = cls.check_sms(order_id)
+                if sms_chk.get('has_sms') and (sms_chk.get('sms_code') or sms_chk.get('full_sms')):
+                    code = sms_chk.get('sms_code') or sms_chk.get('full_sms')
+                    text = sms_chk.get('full_sms') or f"Your verification code is: {code}"
+                    DBService.update_order_sms(
+                        order_id=order_id,
+                        sms_code=code,
+                        full_sms=text,
+                        sender=order.get('service_name', 'Verification'),
+                        provider_sms_id=sms_chk.get('provider_sms_id', '')
+                    )
+                    return {
+                        'success': False,
+                        'already_received': True,
+                        'sms_code': code,
+                        'full_sms': text,
+                        'message': 'Cannot cancel order: verification code has already arrived.'
+                    }
+                if not ('not found' in raw_err or 'timed' in raw_err or 'expired' in raw_err or 'cancel' in raw_err):
+                    return {
+                        'success': False,
+                        'message': cancel_res.get('message') or 'Unable to cancel order with carrier.'
+                    }
+
+        return DBService.refund_order(order_id, user_id, reason=reason)
 
     @classmethod
     def finish_order(cls, provider_order_id: str) -> dict:

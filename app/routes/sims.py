@@ -171,19 +171,28 @@ def my_sims():
         o['reactivation_closed'] = False
         o['can_reactivate'] = has_received_otp and (not is_active)
 
-        # If active order exceeded time window, trigger automatic refund immediately
+        # If active order exceeded time window, safely cancel with carrier first before refunding
         if is_active and remaining <= 0:
             try:
-                prov_id = o.get('provider_order_id')
-                if not is_react and prov_id and not str(prov_id).startswith('SIM-') and not str(prov_id).startswith('USCA-'):
-                    SIMProviderService.cancel_order(str(prov_id))
                 timeout_reason = "Auto-refunded: Reactivation timeout" if is_react else "Auto-refunded: SMS timeout"
-                DBService.refund_order(o.get('id') or o.get('order_reference'), user['id'], reason=timeout_reason)
-                if is_react:
+                res_ref = SIMProviderService.safe_cancel_and_refund(
+                    order=o,
+                    user_id=user['id'],
+                    reason=timeout_reason,
+                    is_react=is_react
+                )
+                if res_ref.get('already_received'):
                     o['status'] = 'received'
-                else:
-                    o['status'] = 'refunded'
-                o['is_active_sim'] = False
+                    o['sms_code'] = res_ref.get('sms_code')
+                    o['full_sms_text'] = res_ref.get('full_sms')
+                    o['has_received_otp'] = True
+                    o['is_active_sim'] = False
+                elif res_ref.get('success'):
+                    if is_react:
+                        o['status'] = 'received'
+                    else:
+                        o['status'] = 'refunded'
+                    o['is_active_sim'] = False
             except Exception as e:
                 print(f"[my_sims] Auto-refund on page load error: {e}")
 

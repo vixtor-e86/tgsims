@@ -631,20 +631,30 @@ def check_sms(order_id):
                 print(f"[check_sms] created_at parse error: {e}")
 
         if timed_out:
-            prov_id = order.get('provider_order_id')
-            if not is_react and prov_id and not str(prov_id).startswith('SIM-') and not str(prov_id).startswith('USCA-'):
-                try:
-                    SIMProviderService.cancel_order(str(prov_id))
-                except Exception as e:
-                    print(f"[check_sms] provider cancel on timeout error: {e}")
-            
-            # Atomically refund user wallet and restore previous state if reactivation
-            DBService.refund_order(
-                order_id=order_id,
+            refund_res = SIMProviderService.safe_cancel_and_refund(
+                order=order,
                 user_id=user_id,
-                reason=timeout_reason
+                reason=timeout_reason,
+                is_react=is_react
             )
-            
+            if refund_res.get('already_received'):
+                code = refund_res.get('sms_code') or refund_res.get('full_sms')
+                text = refund_res.get('full_sms', f"Your verification code is: {code}")
+                return jsonify({
+                    'success': True,
+                    'sms_code': code,
+                    'phone_number': order.get('phone_number', ''),
+                    'service_name': order.get('service_name', 'Service'),
+                    'full_sms': text
+                })
+            if not refund_res.get('success'):
+                return jsonify({
+                    'success': False,
+                    'message': refund_res.get('message', 'Waiting for carrier confirmation...'),
+                    'sms_code': None,
+                    'full_sms': None
+                })
+
             # Trigger user notification
             try:
                 if is_react:
@@ -766,27 +776,13 @@ def cancel_sim(order_id):
         except Exception as e:
             print(f"[cancel_sim] elapsed check error: {e}")
 
-    # 2. Cancel order on verification provider (5sim or TextVerified) - ONLY for initial activations!
-    prov_id = order.get('provider_order_id')
-    svc_name = str(order.get('service_name', '')).lower()
-    svc_code = str(order.get('service_code', '')).lower()
-    is_txtv = prov_id and str(prov_id).startswith('TXTV-')
-
-    if prov_id and not str(prov_id).startswith('SIM-') and not str(prov_id).startswith('USCA-'):
-        cancel_res = SIMProviderService.cancel_order(str(prov_id))
-        if not cancel_res.get('success'):
-            raw_err = str(cancel_res.get('message', '')).lower()
-            if 'already' in raw_err or 'received' in raw_err or 'finished' in raw_err:
-                return jsonify({'success': False, 'message': 'Cannot cancel order: verification code has already arrived.'}), 400
-            elif 'cannot cancel' in raw_err:
-                return jsonify({'success': False, 'message': cancel_res.get('message') or 'Carrier policy: early cancellation is not permitted for this order.'}), 400
-            elif 'not found' in raw_err or 'timed' in raw_err or 'expired' in raw_err:
-                pass
-            else:
-                print(f"[cancel_sim] provider cancel note: {cancel_res.get('message')}")
-
-    # 3. Atomically refund wallet in database
-    refund_result = DBService.refund_order(order_id, user_id, reason="Cancelled by user before receiving code")
+    # 2. Cancel order on verification provider (5sim or TextVerified) and refund ONLY if verified cancelled
+    refund_result = SIMProviderService.safe_cancel_and_refund(
+        order=order,
+        user_id=user_id,
+        reason="Cancelled by user before receiving code",
+        is_react=is_react
+    )
     if not refund_result.get('success'):
         return jsonify(refund_result), 400
 
