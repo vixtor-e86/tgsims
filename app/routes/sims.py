@@ -337,11 +337,14 @@ def otp_history():
 @sims_bp.route('/esims', endpoint='esims')
 @sims_bp.route('/buy-esim', endpoint='buy_esim')
 def esim():
-    """Travel & Global Data eSIM Marketplace."""
+    """Travel & Global Data eSIM Marketplace (Admin-Only)."""
     from app.services.esim_service import EsimService
     user = _require_user()
     if not user:
         return redirect(url_for('auth.login'))
+
+    if user.get('role') != 'admin':
+        return redirect(url_for('dashboard.index'))
 
     esim_cfg = EsimService.get_esim_settings()
     catalog = EsimService.get_storefront_catalog()

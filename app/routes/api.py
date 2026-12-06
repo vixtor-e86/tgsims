@@ -1809,6 +1809,10 @@ def api_purchase_esim():
     if not isinstance(user, dict) or not user.get('id') or user.get('id') == 'demo-user-id':
         return jsonify({'success': False, 'message': 'Authentication required.'}), 401
 
+    is_admin = (user.get('role') == 'admin')
+    if not is_admin:
+        return jsonify({'success': False, 'message': 'Travel eSIM service is currently restricted to administrators.'}), 403
+
     cfg = EsimService.get_esim_settings()
     if not cfg.get('esim_enabled', True):
         return jsonify({
@@ -1816,7 +1820,6 @@ def api_purchase_esim():
             'message': 'Travel eSIM system is currently under maintenance. Please try again shortly.'
         }), 503
 
-    is_admin = (user.get('role') == 'admin')
     data = request.get_json(silent=True) or {}
     country_code = (data.get('country_code') or 'GLOBAL').strip().upper()
     plan_id = (data.get('plan_id') or '').strip()
@@ -1839,6 +1842,9 @@ def api_refresh_esim_usage(order_id):
         return jsonify({'success': False, 'message': 'Authentication required.'}), 401
 
     is_admin = (user.get('role') == 'admin')
+    if not is_admin:
+        return jsonify({'success': False, 'message': 'Travel eSIM service is currently restricted to administrators.'}), 403
+
     res = EsimService.refresh_esim_usage(
         order_id=order_id,
         user_id=user['id'],

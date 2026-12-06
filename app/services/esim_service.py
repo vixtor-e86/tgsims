@@ -1217,6 +1217,9 @@ class EsimService:
         if not clean_country or not clean_plan_id:
             return {'success': False, 'message': 'Destination country and data package ID are required.'}
 
+        if not is_admin:
+            return {'success': False, 'message': 'Travel eSIM service is currently restricted to administrators.'}
+
         cfg = cls.get_esim_settings()
         if not cfg['esim_enabled']:
             return {
