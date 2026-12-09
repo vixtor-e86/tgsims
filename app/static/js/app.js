@@ -16,6 +16,7 @@
   var ICONS = {
     success: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',
     error:   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M15 9l-6 6M9 9l6 6"/></svg>',
+    warning: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
     info:    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>',
   };
 
@@ -29,16 +30,39 @@
     return stack;
   }
 
-  function toast(message, type, timeout) {
+  function toast(message, type, timeoutOrOpts) {
     type = type || "info";
+    var opts = (timeoutOrOpts && typeof timeoutOrOpts === "object") ? timeoutOrOpts : {};
+    var life = typeof timeoutOrOpts === "number" ? timeoutOrOpts : (opts.timeout || 4200);
+
     var el = document.createElement("div");
     el.className = "toast is-" + type;
     el.setAttribute("role", "status");
-    el.innerHTML =
-      '<span class="toast-ico">' + (ICONS[type] || ICONS.info) + "</span>" +
-      "<span>" + message + "</span>";
+
+    var icoSpan = document.createElement("span");
+    icoSpan.className = "toast-ico";
+    icoSpan.innerHTML = ICONS[type] || ICONS.info;
+
+    var bodySpan = document.createElement("div");
+    bodySpan.className = "toast-body";
+
+    var msgSpan = document.createElement("span");
+    msgSpan.textContent = message || "";
+    bodySpan.appendChild(msgSpan);
+
+    if (opts.actionLabel && opts.actionUrl) {
+      var actLink = document.createElement("a");
+      actLink.className = "toast-action";
+      actLink.href = opts.actionUrl;
+      actLink.textContent = opts.actionLabel;
+      actLink.addEventListener("click", function (ev) { ev.stopPropagation(); });
+      bodySpan.appendChild(actLink);
+    }
+
+    el.appendChild(icoSpan);
+    el.appendChild(bodySpan);
     ensureStack().appendChild(el);
-    var life = timeout || 3800;
+
     var t = setTimeout(dismiss, life);
     function dismiss() {
       clearTimeout(t);
@@ -49,6 +73,22 @@
     return el;
   }
   window.toast = toast;
+
+  function tgFlashCarrierAssist(message, type, persistReload) {
+    var msg = message || "This number didn't go through. Please try another carrier or contact the Admin for further assistance.";
+    var tType = type || "warning";
+    if (persistReload) {
+      try {
+        sessionStorage.setItem("tg_pending_flash", JSON.stringify({ message: msg, type: tType }));
+      } catch (e) {}
+    }
+    return toast(msg, tType, {
+      timeout: 8500,
+      actionLabel: "Contact Admin →",
+      actionUrl: "/account/support"
+    });
+  }
+  window.tgFlashCarrierAssist = tgFlashCarrierAssist;
 
   /* ---- Sidebar (mobile) -------------------------------------------------- */
   function initSidebar() {
@@ -277,9 +317,26 @@
   /* ---- Flash messages -> toasts ----------------------------------------- */
   function initFlashes() {
     document.querySelectorAll("[data-flash]").forEach(function (el) {
-      toast(el.getAttribute("data-flash-msg"), el.getAttribute("data-flash-type") || "info");
+      var fMsg = el.getAttribute("data-flash-msg") || "";
+      var fType = el.getAttribute("data-flash-type") || "info";
+      if (fMsg.toLowerCase().indexOf("contact") !== -1 && fMsg.toLowerCase().indexOf("admin") !== -1) {
+        tgFlashCarrierAssist(fMsg, fType === "error" ? "error" : "warning", false);
+      } else {
+        toast(fMsg, fType);
+      }
       el.remove();
     });
+
+    try {
+      var pending = sessionStorage.getItem("tg_pending_flash");
+      if (pending) {
+        sessionStorage.removeItem("tg_pending_flash");
+        var parsed = JSON.parse(pending);
+        if (parsed && parsed.message) {
+          tgFlashCarrierAssist(parsed.message, parsed.type || "warning", false);
+        }
+      }
+    } catch (e) {}
   }
 
   /* ---- Form submit button spinner --------------------------------------- */

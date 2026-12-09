@@ -188,11 +188,16 @@ def my_sims():
                     o['has_received_otp'] = True
                     o['is_active_sim'] = False
                 elif res_ref.get('success'):
+                    from flask import flash
                     if is_react:
                         o['status'] = 'received'
                     else:
                         o['status'] = 'refunded'
                     o['is_active_sim'] = False
+                    flash(
+                        f"No code was received for order #{o.get('order_reference', '')} and your wallet was refunded. Please try another carrier or contact the Admin for further assistance.",
+                        'warning'
+                    )
             except Exception as e:
                 print(f"[my_sims] Auto-refund on page load error: {e}")
 

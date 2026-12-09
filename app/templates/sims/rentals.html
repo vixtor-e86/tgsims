@@ -364,5 +364,5 @@
   <script>
     window.TG_RENTAL_CATALOG = {{ catalog|tojson|safe }};
   </script>
-  <script src="{{ url_for('static', filename='js/rentals.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/rentals.js') }}?v=2"></script>
 {% endblock %}

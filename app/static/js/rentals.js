@@ -268,7 +268,13 @@
                 window.location.reload();
               }, 1000);
             } else {
-              if (window.toast) window.toast(data.message || "Failed to allocate number.", "error");
+              var errMsg = data.message || "Failed to allocate number. Please try another option or contact Admin for further assistance.";
+              var isBalanceErr = errMsg.toLowerCase().indexOf("balance") !== -1 || errMsg.toLowerCase().indexOf("top up") !== -1;
+              if ((data.carrier_failed || !isBalanceErr) && window.tgFlashCarrierAssist) {
+                window.tgFlashCarrierAssist(errMsg, "warning", false);
+              } else if (window.toast) {
+                window.toast(errMsg, "error");
+              }
               submitBtn.disabled = false;
               updateCheckout();
             }

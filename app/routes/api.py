@@ -239,9 +239,11 @@ def purchase_sim():
         product_id=product_id
     )
     if not sim_result or not sim_result.get('success'):
-        err_msg = (sim_result or {}).get('message') or 'No numbers currently available for this service. Please select another country or try again shortly.'
+        raw_err = (sim_result or {}).get('message') or 'No numbers currently available on this carrier.'
+        err_msg = f"{raw_err.rstrip('.')} — please try another carrier or contact the Admin for further assistance."
         return jsonify({
             'success': False,
+            'carrier_failed': True,
             'message': err_msg
         }), 503
 
@@ -455,9 +457,12 @@ def purchase_us_canada():
     )
 
     if not alloc_res or not alloc_res.get('success'):
+        raw_err = (alloc_res or {}).get('message') or 'Unable to allocate a number on this carrier route.'
+        err_msg = f"{raw_err.rstrip('.')} — please try another carrier or contact the Admin for further assistance."
         return jsonify({
             'success': False,
-            'message': alloc_res.get('message', 'Unable to allocate a carrier line at this moment. Please try another server route.')
+            'carrier_failed': True,
+            'message': err_msg
         }), 503
 
     order_ref = alloc_res.get('order_reference') or f"TGS-USCA-{uuid.uuid4().hex[:6].upper()}"
@@ -678,8 +683,9 @@ def check_sms(order_id):
 
             return jsonify({
                 'success': False,
-                'message': 'Verification window expired. Refund has been credited to your wallet.',
-                'auto_refunded': True
+                'message': 'No verification code was received on this number and your wallet has been refunded. Please try another carrier or contact the Admin for further assistance.',
+                'auto_refunded': True,
+                'no_code_received': True
             })
 
     # Query provider for incoming SMS
@@ -784,7 +790,9 @@ def cancel_sim(order_id):
         is_react=is_react
     )
     if not refund_result.get('success'):
-        return jsonify(refund_result), 400
+        refund_result['message'] = 'No code received — order cancelled and refunded to your wallet. Please try another carrier or contact the Admin for further assistance.'
+    refund_result['no_code_received'] = True
+    return jsonify(refund_result), 400
 
     # Trigger user notification
     try:
@@ -807,6 +815,8 @@ def cancel_sim(order_id):
     except Exception:
         pass
 
+    refund_result['message'] = 'No code received — order cancelled and refunded to your wallet. Please try another carrier or contact the Admin for further assistance.'
+    refund_result['no_code_received'] = True
     return jsonify(refund_result)
 
 
@@ -1691,6 +1701,11 @@ def api_rent_number():
         service_code=service_code,
         duration_days=duration_days
     )
+    if not res.get('success'):
+        raw_m = str(res.get('message') or 'Could not allocate a rental number.')
+        if 'balance' not in raw_m.lower() and 'top up' not in raw_m.lower() and 'sufficient' not in raw_m.lower():
+            res['carrier_failed'] = True
+            res['message'] = f"{raw_m.rstrip('.')} — please try another service/duration or contact the Admin for further assistance."
     status_code = 200 if res.get('success') else 400
     return jsonify(res), status_code
 

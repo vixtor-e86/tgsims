@@ -857,8 +857,13 @@
                 fullSms: data.full_sms
               });
             } else if (data.auto_refunded) {
-              if (window.toast) window.toast(data.message, 'warning');
-              setTimeout(function() { window.location.reload(); }, 1500);
+              var autoMsg = data.message || 'No code received on this number — refund credited to your wallet. Please try another carrier or contact the Admin for further assistance.';
+              if (window.tgFlashCarrierAssist) {
+                window.tgFlashCarrierAssist(autoMsg, 'warning', true);
+              } else if (window.toast) {
+                window.toast(autoMsg, 'warning');
+              }
+              setTimeout(function() { window.location.reload(); }, 1800);
             } else {
               if (window.toast) window.toast(data.message || 'Still waiting for code. Waiting period is 3 to 5 minutes.', 'info');
               checkBtn.disabled = false;
@@ -905,10 +910,20 @@
         .then(function(data) {
           if (data.success) {
             closeCancelModal();
-            if (window.toast) window.toast(data.message || 'Order cancelled and funds refunded to your wallet.', 'success');
-            setTimeout(function() { window.location.reload(); }, 800);
+            var cMsg = data.message || 'No code received — order cancelled and refunded to your wallet. Please try another carrier or contact the Admin for further assistance.';
+            if (window.tgFlashCarrierAssist) {
+              window.tgFlashCarrierAssist(cMsg, 'warning', true);
+            } else if (window.toast) {
+              window.toast(cMsg, 'success');
+            }
+            setTimeout(function() { window.location.reload(); }, 1500);
           } else {
-            if (window.toast) window.toast(data.message || 'Could not cancel order.', 'error');
+            var failMsg = data.message || 'Could not cancel order.';
+            if (window.tgFlashCarrierAssist && !data.already_received) {
+              window.tgFlashCarrierAssist(failMsg + ' Try another carrier or contact Admin for further assistance.', 'warning', false);
+            } else if (window.toast) {
+              window.toast(failMsg, 'error');
+            }
             btnConfirmCancel.disabled = false;
             btnConfirmCancel.textContent = 'Yes, Cancel & Refund';
           }
@@ -1047,10 +1062,13 @@
             fetch('/api/check-sms/' + encodeURIComponent(item.orderId))
               .then(function(r) { return r.json(); })
               .then(function(res) {
-                if (window.toast) {
-                  window.toast(res.message || 'Verification window ended. Full refund credited to your wallet.', 'info');
+                var endMsg = (res && res.message) || 'No verification code was received. Full refund credited to your wallet — please try another carrier or contact the Admin for further assistance.';
+                if (window.tgFlashCarrierAssist) {
+                  window.tgFlashCarrierAssist(endMsg, 'warning', true);
+                } else if (window.toast) {
+                  window.toast(endMsg, 'warning');
                 }
-                setTimeout(function() { window.location.reload(); }, 1200);
+                setTimeout(function() { window.location.reload(); }, 1600);
               })
               .catch(function() {
                 setTimeout(function() { window.location.reload(); }, 1200);
@@ -1095,8 +1113,13 @@
             });
           } else if (res.auto_refunded) {
             clearInterval(pollInterval);
-            if (window.toast) window.toast(res.message, 'warning');
-            setTimeout(function() { window.location.reload(); }, 1500);
+            var pMsg = res.message || 'No code received on this number — refund credited to your wallet. Please try another carrier or contact the Admin for further assistance.';
+            if (window.tgFlashCarrierAssist) {
+              window.tgFlashCarrierAssist(pMsg, 'warning', true);
+            } else if (window.toast) {
+              window.toast(pMsg, 'warning');
+            }
+            setTimeout(function() { window.location.reload(); }, 1800);
           }
         })
         .catch(function() {});
@@ -1191,5 +1214,5 @@
 <script>
   window.TG_RENTAL_CATALOG = {{ (rental_catalog|default([]))|tojson|safe }};
 </script>
-<script src="{{ url_for('static', filename='js/rentals.js') }}"></script>
+<script src="{{ url_for('static', filename='js/rentals.js') }}?v=2"></script>
 {% endblock %}

@@ -467,7 +467,11 @@
             return res.json().then(function (data) { return { ok: res.ok, data: data }; });
           })
           .then(function (r) {
-            if (!r.ok) throw new Error(r.data.message || "Could not allocate number.");
+            if (!r.ok) {
+              var errObj = new Error(r.data.message || "Could not allocate number.");
+              errObj.carrierFailed = !!r.data.carrier_failed;
+              throw errObj;
+            }
             submitBtn.innerHTML = '<span class="spinner"></span> <span>Number Allocated! Redirecting...</span>';
             if (window.toast) window.toast(r.data.message || "Number ordered successfully!", "success");
             setTimeout(function () {
@@ -475,7 +479,13 @@
             }, 600);
           })
           .catch(function (err) {
-            if (window.toast) window.toast(err.message || "Something went wrong. Try again.", "error");
+            var errMsg = err.message || "This number didn't go through. Please try another carrier or contact the Admin for further assistance.";
+            var isBalanceErr = errMsg.toLowerCase().indexOf("balance") !== -1 || errMsg.toLowerCase().indexOf("top up") !== -1;
+            if ((err.carrierFailed || !isBalanceErr) && window.tgFlashCarrierAssist) {
+              window.tgFlashCarrierAssist(errMsg, "warning", false);
+            } else if (window.toast) {
+              window.toast(errMsg, "error");
+            }
             submitBtn.disabled = false;
             submitBtn.classList.remove("is-loading");
             submitBtn.removeAttribute("aria-busy");
