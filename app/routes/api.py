@@ -790,9 +790,7 @@ def cancel_sim(order_id):
         is_react=is_react
     )
     if not refund_result.get('success'):
-        refund_result['message'] = 'No code received — order cancelled and refunded to your wallet. Please try another carrier or contact the Admin for further assistance.'
-    refund_result['no_code_received'] = True
-    return jsonify(refund_result), 400
+        return jsonify(refund_result), 400
 
     # Trigger user notification
     try:

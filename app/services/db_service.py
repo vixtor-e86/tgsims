@@ -910,7 +910,7 @@ class DBService:
                     q_upd = q_upd.eq('id', str(real_id))
                 else:
                     q_upd = q_upd.eq('order_reference', str(order_ref))
-                q_upd = q_upd.eq('status', 'active')
+                q_upd = q_upd.in_('status', ['active', 'pending'])
                 upd_res = q_upd.execute()
                 if not upd_res.data:
                     return {'success': False, 'message': 'Reactivation is not in an active state or already processed.'}

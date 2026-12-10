@@ -1727,6 +1727,7 @@ class SIMProviderService:
     @classmethod
     def cancel_order(cls, provider_order_id: str) -> dict:
         """Cancels order with provider and verifies TextVerified actually cancelled it before allowing a refund."""
+        import datetime
         if provider_order_id and str(provider_order_id).startswith('TXTV-'):
             tv_id = str(provider_order_id)[5:]
             if tv_id.startswith('DEMO-'):
@@ -1749,8 +1750,8 @@ class SIMProviderService:
                     })
                     return sms_hit
 
-                # 2. Already cancelled on TextVerified -> safe to refund
-                if 'cancel' in st:
+                # 2. Already cancelled or expired on TextVerified without SMS -> safe to refund
+                if any(k in st for k in ('cancel', 'expir', 'timed')):
                     return {'success': True, 'already_cancelled': True}
 
                 # 3. Completed on TextVerified -> never refund
@@ -1760,6 +1761,19 @@ class SIMProviderService:
                         'already_received': True,
                         'message': 'Cannot cancel order: verification has already completed on the carrier.'
                     }
+
+                # Check if verification has already passed its TextVerified ends_at without completing
+                ends_at = getattr(verification, 'ends_at', None)
+                if ends_at:
+                    if ends_at.tzinfo is None:
+                        ends_at = ends_at.replace(tzinfo=datetime.timezone.utc)
+                    if datetime.datetime.now(datetime.timezone.utc) >= ends_at:
+                        # Window ended on TextVerified with no SMS; try cancel or allow refund
+                        try:
+                            tv_client.verifications.cancel(tv_id)
+                        except Exception:
+                            pass
+                        return {'success': True, 'already_cancelled': True}
 
                 # 4. Check TextVerified's can_cancel flag before calling cancel
                 can_cancel = getattr(getattr(verification, 'cancel', None), 'can_cancel', None)
@@ -1779,7 +1793,7 @@ class SIMProviderService:
 
                 v_after = tv_client.verifications.details(tv_id)
                 st_after = (v_after.state.value if hasattr(v_after.state, 'value') else str(v_after.state)).lower()
-                if 'cancel' in st_after:
+                if any(k in st_after for k in ('cancel', 'expir', 'timed')):
                     return {'success': True}
 
                 sms_after = cls._extract_valid_tv_sms(tv_client, v_after)
@@ -1804,6 +1818,9 @@ class SIMProviderService:
                     'message': cancel_err or f'Carrier did not confirm cancellation (state: {st_after}).'
                 }
             except Exception as e:
+                err_low = str(e).lower()
+                if '404' in err_low or 'not found' in err_low:
+                    return {'success': True, 'not_found': True}
                 print(f"[SIMProviderService] TextVerified cancel_order error: {e}")
                 return {'success': False, 'message': f'Carrier cancellation check failed: {e}'}
 
