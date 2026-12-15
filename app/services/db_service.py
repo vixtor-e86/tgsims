@@ -7,7 +7,7 @@ import datetime
 import uuid
 import secrets
 import time
-from app.services.supabase_client import get_supabase_admin, mock_db
+from app.services.supabase_client import get_supabase_admin, reset_supabase_admin, mock_db
 
 
 
@@ -23,6 +23,99 @@ class DBService:
             return True
         except (ValueError, TypeError, AttributeError):
             return False
+
+    @staticmethod
+    def _admin_for_attempt(attempt: int):
+        """Returns the Supabase admin client, forcing a fresh HTTP session on retries."""
+        if attempt > 0:
+            reset_supabase_admin()
+            return get_supabase_admin(fresh=True)
+        return get_supabase_admin()
+
+    @staticmethod
+    def _is_transient_db_error(err: Exception) -> bool:
+        """Detects dropped HTTP/2 sockets, resets, and transient transport errors."""
+        msg = f"{type(err).__name__}: {err}".lower()
+        markers = (
+            'remoteprotocolerror', 'readerror', 'connecterror', 'writeerror',
+            'timeout', 'timed out', 'connectionreset', 'connection reset',
+            'broken pipe', 'server disconnected', 'stream', 'eof', 'httpx',
+            'httpcore', 'pool', '502', '503', '504'
+        )
+        return any(m in msg for m in markers)
+
+    @staticmethod
+    def _find_tx_by_reference(admin, user_id: str, reference: str, tx_type: str = None):
+        """Checks if a wallet_transactions row for (user_id, reference[, type]) already exists."""
+        if not admin or not user_id or not reference:
+            return None
+        try:
+            q = admin.table('wallet_transactions').select('id, amount, type, status').eq('user_id', user_id).eq('reference', reference)
+            if tx_type:
+                q = q.eq('type', tx_type)
+            res = q.limit(1).execute()
+            if res.data and len(res.data) > 0:
+                return res.data[0]
+        except Exception as lookup_err:
+            print(f"[DBService] tx lookup note: {lookup_err}")
+        return None
+
+    @staticmethod
+    def _restore_debited_wallet(user_id: str, amount: float) -> bool:
+        """Restores wallet balance if a debit succeeded on wallets but ledger insert failed."""
+        for attempt in range(3):
+            admin = DBService._admin_for_attempt(attempt)
+            if not admin:
+                return False
+            try:
+                w_res = admin.table('wallets').select('id, balance, updated_at').eq('user_id', user_id).limit(1).execute()
+                if not w_res.data:
+                    return False
+                row = w_res.data[0]
+                cur_bal = float(row.get('balance', 0.00))
+                restored_bal = round(cur_bal + amount, 4)
+                prev_upd = row.get('updated_at')
+                q = admin.table('wallets').update({
+                    'balance': restored_bal,
+                    'updated_at': datetime.datetime.now(datetime.timezone.utc).isoformat()
+                }).eq('user_id', user_id)
+                if prev_upd is not None:
+                    q = q.eq('updated_at', prev_upd)
+                upd_res = q.execute()
+                if upd_res.data:
+                    return True
+            except Exception as restore_err:
+                print(f"[DBService] wallet restore attempt {attempt + 1} error: {restore_err}")
+        return False
+
+    @staticmethod
+    def _insert_order_record(table_name: str, ref_col: str, ref_val: str, db_row: dict, price_key: str = 'user_cost', default_price: float = 0.00) -> dict:
+        """Inserts an order/rental record with fresh-client retry and duplicate-reference check."""
+        last_err = None
+        for attempt in range(2):
+            admin = DBService._admin_for_attempt(attempt)
+            if not admin:
+                return {}
+            try:
+                if attempt > 0 and ref_val:
+                    existing = admin.table(table_name).select('*').eq(ref_col, ref_val).limit(1).execute()
+                    if existing.data and len(existing.data) > 0:
+                        saved = existing.data[0]
+                        saved['price'] = float(saved.get(price_key, default_price))
+                        return saved
+                res = admin.table(table_name).insert(db_row).execute()
+                if res.data and len(res.data) > 0:
+                    saved = res.data[0]
+                    saved['price'] = float(saved.get(price_key, default_price))
+                    return saved
+            except Exception as e:
+                last_err = e
+                print(f"[DBService] {table_name} insert attempt {attempt + 1} error: {e}")
+                if not DBService._is_transient_db_error(e):
+                    break
+        if last_err:
+            print(f"[DBService] {table_name} insert failed permanently: {last_err}")
+        return {}
 
     @staticmethod
     def get_wallet(user_id: str) -> dict:
@@ -217,30 +310,53 @@ class DBService:
             return {'success': True, 'new_balance': wallet['balance'], 'message': 'Balance deducted successfully.'}
 
 
-        admin = get_supabase_admin()
-        if not admin:
+        if not get_supabase_admin():
             return {'success': False, 'message': 'Database connection unavailable.'}
 
+        wallet_debited = False
+        debited_new_bal = None
         try:
-            # Query wallet balance
-            w_res = admin.table('wallets').select('id, balance').eq('user_id', user_id).limit(1).execute()
-            if not w_res.data:
-                return {'success': False, 'message': 'Wallet not found.'}
-            
-            cur_bal = float(w_res.data[0].get('balance', 0.00))
-            if not allow_negative and cur_bal < amount:
-                return {
-                    'success': False,
-                    'message': f'Insufficient wallet balance. You need ${amount:.2f} but have ${cur_bal:.2f}. Please top up.'
-                }
+            # Step 1: Atomically check & update wallet balance using optimistic concurrency (updated_at)
+            for attempt in range(3):
+                admin = DBService._admin_for_attempt(attempt)
+                if not admin:
+                    return {'success': False, 'message': 'Database connection unavailable.'}
+                try:
+                    w_res = admin.table('wallets').select('id, balance, updated_at').eq('user_id', user_id).limit(1).execute()
+                    if not w_res.data:
+                        return {'success': False, 'message': 'Wallet not found.'}
 
-            new_bal = round(cur_bal - amount, 4)
-            admin.table('wallets').update({
-                'balance': new_bal,
-                'updated_at': datetime.datetime.now(datetime.timezone.utc).isoformat()
-            }).eq('user_id', user_id).execute()
+                    row = w_res.data[0]
+                    cur_bal = float(row.get('balance', 0.00))
+                    if not allow_negative and cur_bal < amount:
+                        return {
+                            'success': False,
+                            'message': f'Insufficient wallet balance. You need ${amount:.2f} but have ${cur_bal:.2f}. Please top up.'
+                        }
 
-            # Insert ledger entry
+                    new_bal = round(cur_bal - amount, 4)
+                    prev_upd = row.get('updated_at')
+                    q_upd = admin.table('wallets').update({
+                        'balance': new_bal,
+                        'updated_at': datetime.datetime.now(datetime.timezone.utc).isoformat()
+                    }).eq('user_id', user_id)
+                    if prev_upd is not None:
+                        q_upd = q_upd.eq('updated_at', prev_upd)
+                    upd_res = q_upd.execute()
+                    if upd_res.data and len(upd_res.data) > 0:
+                        wallet_debited = True
+                        debited_new_bal = new_bal
+                        break
+                    # Concurrent update touched the row; loop and re-read fresh balance
+                except Exception as w_err:
+                    print(f"[DBService] deduct wallet update attempt {attempt + 1} error: {w_err}")
+                    if not DBService._is_transient_db_error(w_err) and attempt >= 1:
+                        return {'success': False, 'message': 'Failed to process transaction. Please try again.'}
+
+            if not wallet_debited:
+                return {'success': False, 'message': 'Wallet busy or connection interrupted. Please try again.'}
+
+            # Step 2: Insert ledger entry with retry + post-commit socket-drop verification
             tx_data = {
                 'user_id': user_id,
                 'amount': -amount,
@@ -252,9 +368,39 @@ class DBService:
             }
             if order_id:
                 tx_data['order_id'] = order_id
-            
-            tx_res = admin.table('wallet_transactions').insert(tx_data).execute()
-            tx_id = tx_res.data[0]['id'] if tx_res.data else None
+
+            tx_id = None
+            tx_committed = False
+            for tx_attempt in range(2):
+                tx_admin = DBService._admin_for_attempt(tx_attempt)
+                if not tx_admin:
+                    break
+                try:
+                    if tx_attempt > 0 and reference:
+                        existing_tx = DBService._find_tx_by_reference(tx_admin, user_id, reference, 'purchase')
+                        if existing_tx:
+                            tx_id = existing_tx.get('id')
+                            tx_committed = True
+                            break
+                    tx_res = tx_admin.table('wallet_transactions').insert(tx_data).execute()
+                    tx_id = tx_res.data[0]['id'] if tx_res.data else None
+                    tx_committed = True
+                    break
+                except Exception as tx_err:
+                    print(f"[DBService] deduct tx insert attempt {tx_attempt + 1} error: {tx_err}")
+
+            # Verify once more on a fresh client in case Postgres committed right as the socket dropped
+            if not tx_committed and reference:
+                verify_admin = DBService._admin_for_attempt(1)
+                existing_tx = DBService._find_tx_by_reference(verify_admin, user_id, reference, 'purchase')
+                if existing_tx:
+                    tx_id = existing_tx.get('id')
+                    tx_committed = True
+
+            if not tx_committed:
+                # Ledger insert did NOT persist; roll back wallet deduction immediately
+                DBService._restore_debited_wallet(user_id, amount)
+                return {'success': False, 'message': 'Failed to record transaction. Your wallet balance was not charged.'}
 
             # Record 5% referral earning for the referrer if this user was invited
             try:
@@ -269,12 +415,17 @@ class DBService:
 
             return {
                 'success': True,
-                'new_balance': new_bal,
+                'new_balance': debited_new_bal,
                 'transaction_id': tx_id,
                 'message': 'Balance deducted successfully.'
             }
         except Exception as e:
             print(f"[DBService] deduct_wallet_balance error: {e}")
+            if wallet_debited:
+                verify_admin = DBService._admin_for_attempt(1)
+                existing_tx = DBService._find_tx_by_reference(verify_admin, user_id, reference, 'purchase') if reference else None
+                if not existing_tx:
+                    DBService._restore_debited_wallet(user_id, amount)
             return {'success': False, 'message': 'Failed to process transaction. Please try again.'}
 
     @staticmethod
@@ -309,11 +460,19 @@ class DBService:
             })
             return {'success': True, 'new_balance': wallet['balance'], 'message': f'Wallet credited with ${amount:.2f}!'}
 
-        admin = get_supabase_admin()
-        if not admin:
+        if not get_supabase_admin():
             return {'success': False, 'message': 'Database connection unavailable.'}
 
         try:
+            admin = get_supabase_admin()
+            # Idempotency guard if reference already recorded
+            if reference:
+                existing_credit = DBService._find_tx_by_reference(admin, user_id, reference, trans_type)
+                if existing_credit:
+                    w_cur = admin.table('wallets').select('balance').eq('user_id', user_id).limit(1).execute()
+                    cur_b = float(w_cur.data[0].get('balance', 0.00)) if w_cur.data else 0.00
+                    return {'success': True, 'new_balance': cur_b, 'message': f'Wallet already credited (${amount:.2f}).'}
+
             # Check for any pending recovery debt when receiving a deposit
             pending_recovery_applied = 0.0
             amount_to_add_to_wallet = amount
@@ -374,21 +533,43 @@ class DBService:
                     print(f"[DBService] recovery check error: {rec_err}")
                     amount_to_add_to_wallet = amount
 
-            w_res = admin.table('wallets').select('id, balance').eq('user_id', user_id).limit(1).execute()
-            if w_res.data:
-                cur_bal = float(w_res.data[0].get('balance', 0.00))
-                new_bal = round(cur_bal + amount_to_add_to_wallet, 4)
-                admin.table('wallets').update({
-                    'balance': new_bal,
-                    'updated_at': datetime.datetime.now(datetime.timezone.utc).isoformat()
-                }).eq('user_id', user_id).execute()
-            else:
-                new_bal = round(amount_to_add_to_wallet, 4)
-                admin.table('wallets').insert({
-                    'user_id': user_id,
-                    'balance': new_bal,
-                    'currency': 'USD'
-                }).execute()
+            new_bal = None
+            wallet_credited = False
+            for attempt in range(3):
+                c_admin = DBService._admin_for_attempt(attempt)
+                if not c_admin:
+                    break
+                try:
+                    w_res = c_admin.table('wallets').select('id, balance, updated_at').eq('user_id', user_id).limit(1).execute()
+                    if w_res.data:
+                        row = w_res.data[0]
+                        cur_bal = float(row.get('balance', 0.00))
+                        new_bal = round(cur_bal + amount_to_add_to_wallet, 4)
+                        prev_upd = row.get('updated_at')
+                        q_upd = c_admin.table('wallets').update({
+                            'balance': new_bal,
+                            'updated_at': datetime.datetime.now(datetime.timezone.utc).isoformat()
+                        }).eq('user_id', user_id)
+                        if prev_upd is not None:
+                            q_upd = q_upd.eq('updated_at', prev_upd)
+                        upd_res = q_upd.execute()
+                        if upd_res.data:
+                            wallet_credited = True
+                            break
+                    else:
+                        new_bal = round(amount_to_add_to_wallet, 4)
+                        c_admin.table('wallets').insert({
+                            'user_id': user_id,
+                            'balance': new_bal,
+                            'currency': 'USD'
+                        }).execute()
+                        wallet_credited = True
+                        break
+                except Exception as w_err:
+                    print(f"[DBService] credit wallet attempt {attempt + 1} error: {w_err}")
+
+            if not wallet_credited:
+                return {'success': False, 'message': 'Failed to credit wallet. Please try again.'}
 
             if pending_recovery_applied > 0:
                 metadata['recovery_applied_usd'] = pending_recovery_applied
@@ -406,7 +587,17 @@ class DBService:
             }
             if order_id:
                 tx_data['order_id'] = order_id
-            admin.table('wallet_transactions').insert(tx_data).execute()
+            for tx_attempt in range(2):
+                tx_admin = DBService._admin_for_attempt(tx_attempt)
+                if not tx_admin:
+                    break
+                try:
+                    if tx_attempt > 0 and reference and DBService._find_tx_by_reference(tx_admin, user_id, reference, trans_type):
+                        break
+                    tx_admin.table('wallet_transactions').insert(tx_data).execute()
+                    break
+                except Exception as tx_err:
+                    print(f"[DBService] credit tx insert attempt {tx_attempt + 1} error: {tx_err}")
 
             return {
                 'success': True,
@@ -468,15 +659,17 @@ class DBService:
                 'sms_count': 0,
                 'expires_at': order_data.get('expires_at')
             }
-            res = admin.table('sim_orders').insert(db_row).execute()
-            if res.data and len(res.data) > 0:
-                saved = res.data[0]
-                saved['price'] = float(saved.get('user_cost', 2.50))
-                return saved
-            return order_data
+            return DBService._insert_order_record(
+                table_name='sim_orders',
+                ref_col='order_reference',
+                ref_val=order_data.get('order_reference'),
+                db_row=db_row,
+                price_key='user_cost',
+                default_price=2.50
+            )
         except Exception as e:
             print(f"[DBService] create_order error: {e}")
-            return order_data
+            return {}
 
     @staticmethod
     def update_order_sms(order_id: str, sms_code: str, full_sms: str, sender: str = '', provider_sms_id: str = '') -> bool:
@@ -628,15 +821,17 @@ class DBService:
                 'notes': rental_data.get('notes'),
                 'metadata': rental_data.get('metadata') or {}
             }
-            res = admin.table('sim_rentals').insert(db_row).execute()
-            if res.data and len(res.data) > 0:
-                saved = res.data[0]
-                saved['price'] = float(saved.get('user_cost', 0.00))
-                return saved
-            return rental_data
+            return DBService._insert_order_record(
+                table_name='sim_rentals',
+                ref_col='rental_reference',
+                ref_val=rental_data.get('rental_reference'),
+                db_row=db_row,
+                price_key='user_cost',
+                default_price=0.00
+            )
         except Exception as e:
             print(f"[DBService] create_rental error: {e}")
-            return rental_data
+            return {}
 
     @staticmethod
     def update_rental(rental_id: str, updates: dict) -> bool:

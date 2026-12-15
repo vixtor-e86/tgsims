@@ -3472,7 +3472,36 @@ class SIMProviderService:
             'expires_at': ends_at_iso,
             'auto_renew': False
         }
-        saved = DBService.create_rental(user_id, rental_data)
+        try:
+            saved = DBService.create_rental(user_id, rental_data)
+        except Exception as save_err:
+            print(f"[SIMProviderService] create_rental error for {rental_ref}: {save_err}")
+            saved = {}
+
+        if not isinstance(saved, dict) or not saved.get('id'):
+            if tv_client and prov_res_id and not str(prov_res_id).startswith('DEMO-'):
+                try:
+                    tv_client.reservations.refund_nonrenewable(prov_res_id)
+                except Exception:
+                    try:
+                        tv_client.reservations.refund_renewable(prov_res_id)
+                    except Exception:
+                        pass
+            try:
+                DBService.credit_wallet_balance(
+                    user_id=user_id,
+                    amount=retail_usd,
+                    trans_type='refund',
+                    reference=f"REV-{rental_ref}",
+                    description=f"Automatic refund: failed rental order creation ({matched['name']} - {days} Days)",
+                    metadata={'rental_reference': rental_ref, 'reason': 'Rental persistence failed'}
+                )
+            except Exception as rev_err:
+                print(f"[SIMProviderService] rental rollback refund error for {rental_ref}: {rev_err}")
+            return {
+                'success': False,
+                'message': 'Rental order could not be finalized, so your wallet balance has been automatically refunded. Please try again.'
+            }
 
         # 5. Trigger user notification
         try:

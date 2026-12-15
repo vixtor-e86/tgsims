@@ -168,6 +168,35 @@ def get_catalog_operators():
     return jsonify({'success': True, 'country_code': country_code, 'service_code': service_code, 'operators': fallback_routes})
 
 
+def _cancel_provider_best_effort(provider_order_id):
+    """Best-effort upstream carrier cancellation for non-mock provider IDs."""
+    if not provider_order_id:
+        return
+    prov_str = str(provider_order_id)
+    if prov_str.startswith('SIM-') or prov_str.startswith('USCA-'):
+        return
+    try:
+        SIMProviderService.cancel_order(prov_str)
+    except Exception:
+        pass
+
+
+def _rollback_failed_purchase(user_id: str, order_ref: str, amount: float, provider_order_id: str, description: str):
+    """Cancels allocated carrier number and refunds wallet if persisting order fails after debit."""
+    _cancel_provider_best_effort(provider_order_id)
+    try:
+        DBService.credit_wallet_balance(
+            user_id=user_id,
+            amount=amount,
+            trans_type='refund',
+            reference=f"REV-{order_ref}",
+            description=f"Automatic refund: failed order creation ({description})",
+            metadata={'order_reference': order_ref, 'reason': 'Order persistence failed'}
+        )
+    except Exception as rev_err:
+        print(f"[PurchaseRollback] failed refund for {order_ref}: {rev_err}")
+
+
 @api_bp.route('/purchase-sim', methods=['POST'])
 def purchase_sim():
     user_id = _get_current_user_id()
@@ -262,12 +291,7 @@ def purchase_sim():
     else:
         final_price = max(price, res_price)
     if cur_balance < final_price:
-        prov_id = sim_result.get('provider_order_id')
-        if prov_id and not str(prov_id).startswith('SIM-'):
-            try:
-                SIMProviderService.cancel_order(str(prov_id))
-            except Exception:
-                pass
+        _cancel_provider_best_effort(sim_result.get('provider_order_id'))
         return jsonify({
             'success': False,
             'message': f'Insufficient wallet balance for this carrier tier. Required: ${final_price:.2f} ({format_ngn(final_price, ngn_rate)}), balance: ${cur_balance:.2f} ({format_ngn(cur_balance, ngn_rate)}). Please top up.'
@@ -287,18 +311,13 @@ def purchase_sim():
     )
 
     if not deduct_res.get('success'):
-        prov_id = sim_result.get('provider_order_id')
-        if prov_id and not str(prov_id).startswith('SIM-'):
-            try:
-                SIMProviderService.cancel_order(str(prov_id))
-            except Exception:
-                pass
+        _cancel_provider_best_effort(sim_result.get('provider_order_id'))
         return jsonify({
             'success': False,
             'message': deduct_res.get('message', 'Failed to deduct wallet balance.')
         }), 400
 
-    # 4. Save SIM Order to database
+    # 4. Save SIM Order to database (auto-refund + cancel carrier if persistence fails)
     order_data = {
         'order_reference': order_ref,
         'service_name': service_name,
@@ -317,7 +336,25 @@ def purchase_sim():
         'qr_code_url': sim_result.get('qr_code_url'),
         'expires_at': sim_result.get('expires_at')
     }
-    saved_order = DBService.create_order(user_id, order_data)
+    try:
+        saved_order = DBService.create_order(user_id, order_data)
+    except Exception as save_err:
+        print(f"[purchase_sim] create_order raised for {order_ref}: {save_err}")
+        saved_order = {}
+
+    if not isinstance(saved_order, dict) or not saved_order.get('id'):
+        _rollback_failed_purchase(
+            user_id=user_id,
+            order_ref=order_ref,
+            amount=final_price,
+            provider_order_id=sim_result.get('provider_order_id'),
+            description=f"{service_name} ({country_name})"
+        )
+        return jsonify({
+            'success': False,
+            'carrier_failed': True,
+            'message': 'Order could not be finalized, so your wallet balance has been automatically refunded. Please try again.'
+        }), 500
 
     # Clean public view of the order (no internal provider or backend details)
     public_order = {
@@ -471,12 +508,7 @@ def purchase_us_canada():
     final_price = max(price, res_price)
     final_price_ngn = round((final_price / price) * price_ngn, 2) if (final_price != price and price > 0) else price_ngn
     if cur_balance < final_price:
-        prov_id = alloc_res.get('provider_order_id')
-        if prov_id and not str(prov_id).startswith('SIM-') and not str(prov_id).startswith('USCA-'):
-            try:
-                SIMProviderService.cancel_order(str(prov_id))
-            except Exception:
-                pass
+        _cancel_provider_best_effort(alloc_res.get('provider_order_id'))
         return jsonify({
             'success': False,
             'message': f'Insufficient wallet balance for this carrier tier. Required: ${final_price:.2f} (₦{final_price_ngn:,.2f}), balance: ${cur_balance:.2f}. Please top up.'
@@ -499,18 +531,13 @@ def purchase_us_canada():
     )
 
     if not deduct_res.get('success'):
-        prov_id = alloc_res.get('provider_order_id')
-        if prov_id and not str(prov_id).startswith('SIM-') and not str(prov_id).startswith('USCA-'):
-            try:
-                SIMProviderService.cancel_order(str(prov_id))
-            except Exception:
-                pass
+        _cancel_provider_best_effort(alloc_res.get('provider_order_id'))
         return jsonify({
             'success': False,
             'message': deduct_res.get('message', 'Failed to deduct wallet balance.')
         }), 400
 
-    # 4. Save SIM Order to database
+    # 4. Save SIM Order to database (auto-refund + cancel carrier if persistence fails)
     order_data = {
         'order_reference': order_ref,
         'service_name': f"{service_name} ({pkg['name']})",
@@ -528,7 +555,25 @@ def purchase_us_canada():
         'qr_code_url': None,
         'expires_at': alloc_res.get('expires_at')
     }
-    saved_order = DBService.create_order(user_id, order_data)
+    try:
+        saved_order = DBService.create_order(user_id, order_data)
+    except Exception as save_err:
+        print(f"[purchase_us_canada] create_order raised for {order_ref}: {save_err}")
+        saved_order = {}
+
+    if not isinstance(saved_order, dict) or not saved_order.get('id'):
+        _rollback_failed_purchase(
+            user_id=user_id,
+            order_ref=order_ref,
+            amount=final_price,
+            provider_order_id=alloc_res.get('provider_order_id'),
+            description=f"{service_name} ({pkg['name']}) - {country_name}"
+        )
+        return jsonify({
+            'success': False,
+            'carrier_failed': True,
+            'message': 'Order could not be finalized, so your wallet balance has been automatically refunded. Please try again.'
+        }), 500
 
     # Trigger user notification
     try:
